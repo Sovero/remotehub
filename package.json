@@ -119,6 +119,7 @@
     "electron@43.9.2": true
   },
   "overrides": {
-    "tar": "^8.1.7"
+    "tar": "^8.1.7",
+    "node-gyp": "^13.2.0"
   }
 }
