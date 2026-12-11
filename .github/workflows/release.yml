@@ -23,15 +23,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Node 22 обязателен: tar 8.x из overrides в package.json (поднят ради
+      # зелёного audit-гейта) требует Node >= 22 — на Node 20 install-app-deps
+      # падает внутри tar/dist/commonjs/server/index.min.js.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       # package.json's "allowScripts" allowlists only bufferutil/utf-8-validate —
       # everything else's install/postinstall scripts, including ssh2's own
       # `node install.js`, are meant to be blocked. The npm that ships with
-      # actions/setup-node's node-version: 20 predates npm's allowScripts
+      # actions/setup-node's node-version predates npm's allowScripts
       # enforcement and runs every script regardless, silently ignoring that
       # policy. That's how ssh2's install.js (lib/protocol/crypto's own
       # `node-gyp rebuild --target=${process.version}`, hardcoded to whatever
