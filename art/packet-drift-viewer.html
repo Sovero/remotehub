@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Packet Drift — Algorithmic Art</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Lora:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #191919;
+    --muted: #6f6a62;
+    --card: #ffffff;
+    --line: #e8e1d6;
+    --coral: #cc785c;
+    --paper-a: #f6f1e9;
+    --paper-b: #faf7f2;
+    --paper-c: #efe3d6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Poppins', sans-serif;
+    color: var(--ink);
+    background: linear-gradient(135deg, var(--paper-a) 0%, var(--paper-b) 45%, var(--paper-c) 100%);
+    display: flex;
+    overflow: hidden;
+  }
+  .sidebar {
+    width: 330px;
+    flex-shrink: 0;
+    background: var(--card);
+    border-right: 1px solid var(--line);
+    padding: 26px 24px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  h1 { font-size: 25px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+  h1 em { font-family: 'Lora', serif; font-style: italic; color: var(--coral); font-weight: 500; }
+  .subtitle { font-family: 'Lora', serif; font-style: italic; color: var(--muted); font-size: 13.5px; margin-top: 4px; }
+  .section-title {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--muted); margin: 22px 0 10px;
+  }
+  .seed-box {
+    background: #f5f0e8; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font-size: 15px; font-weight: 500; letter-spacing: 0.04em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .seed-box .mono { font-variant-numeric: tabular-nums; }
+  .seed-row { display: flex; gap: 6px; margin-top: 8px; }
+  .seed-row input[type="number"] {
+    flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 8px; font-family: inherit; font-size: 13px; color: var(--ink); background: #fff;
+  }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 6px; padding: 7px 12px; font-family: inherit; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .btn:hover { background: #f7f2ea; }
+  .btn--primary { background: var(--coral); border-color: var(--coral); color: #fff; }
+  .btn--primary:hover { background: #b96449; }
+  .control-group { margin-bottom: 12px; }
+  .control-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .control-head label { font-size: 12.5px; font-weight: 500; }
+  .value-display { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    width: 100%; height: 4px; appearance: none; -webkit-appearance: none;
+    background: var(--line); border-radius: 2px; outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none; -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--coral); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    cursor: pointer;
+  }
+  .color-row { display: flex; gap: 12px; }
+  .color-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  input[type="color"] {
+    width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 6px;
+    padding: 2px; background: #fff; cursor: pointer;
+  }
+  .actions { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 22px; }
+  .stage {
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 28px; overflow: hidden;
+  }
+  #canvas-container canvas {
+    border-radius: 14px;
+    box-shadow: 0 28px 70px rgba(25, 25, 25, 0.22), 0 4px 14px rgba(25, 25, 25, 0.12);
+    background: #0e0f13;
+    max-width: 100%; max-height: 100%;
+  }
+  .footnote { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <h1>Packet <em>Drift</em></h1>
+  <div class="subtitle">An algorithmic study of connection</div>
+
+  <div class="section-title">Seed</div>
+  <div class="seed-box"><span>Current seed</span><span class="mono" id="seed-display">1</span></div>
+  <div class="seed-row">
+    <button class="btn" id="seed-prev" title="Previous seed">‹</button>
+    <button class="btn" id="seed-next" title="Next seed">›</button>
+    <button class="btn" id="seed-random">Random</button>
+    <input type="number" id="seed-jump" min="1" step="1" placeholder="Seed…">
+    <button class="btn" id="seed-go">Go</button>
+  </div>
+
+  <div class="section-title">Parameters</div>
+  <div class="control-group">
+    <div class="control-head"><label>Packet density</label><span class="value-display" id="v-packets">900</span></div>
+    <input type="range" id="p-packets" min="300" max="1600" step="25" value="900">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Field scale</label><span class="value-display" id="v-flowScale">2.00</span></div>
+    <input type="range" id="p-flowScale" min="0.4" max="5" step="0.05" value="2">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Turbulence</label><span class="value-display" id="v-turbulence">0.50</span></div>
+    <input type="range" id="p-turbulence" min="0" max="1.2" step="0.02" value="0.5">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Handshake rate</label><span class="value-display" id="v-handshakeRate">0.40</span></div>
+    <input type="range" id="p-handshakeRate" min="0" max="1" step="0.01" value="0.4">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Trail memory</label><span class="value-display" id="v-fadeRate">16</span></div>
+    <input type="range" id="p-fadeRate" min="4" max="40" step="1" value="16">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Current speed</label><span class="value-display" id="v-speed">1.50</span></div>
+    <input type="range" id="p-speed" min="0.5" max="4" step="0.05" value="1.5">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Hosts</label><span class="value-display" id="v-nodeCount">7</span></div>
+    <input type="range" id="p-nodeCount" min="2" max="16" step="1" value="7">
+  </div>
+
+  <div class="section-title">Colors</div>
+  <div class="color-row">
+    <div class="color-item"><label>Current</label><input type="color" id="c-colorA" value="#2d95ec"></div>
+    <div class="color-item"><label>Calm</label><input type="color" id="c-colorB" value="#39c5cf"></div>
+    <div class="color-item"><label>Water</label><input type="color" id="c-bg" value="#0e0f13"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn--primary" id="action-regen">Regenerate</button>
+    <button class="btn" id="action-reset">Reset</button>
+    <button class="btn" id="action-download">Download PNG</button>
+    <div class="footnote">Every seed writes a different logbook of the same ocean. Change anything — the physics re-weights itself.</div>
+  </div>
+</aside>
+
+<main class="stage">
+  <div id="canvas-container"></div>
+</main>
+
+<script>
+/* ================= Packet Drift — p5.js ================= */
+
+let params = {
+  seed: 1,
+  packets: 900,
+  flowScale: 2.0,
+  turbulence: 0.5,
+  handshakeRate: 0.4,
+  fadeRate: 16,
+  speed: 1.5,
+  nodeCount: 7,
+  colorA: '#2d95ec',
+  colorB: '#39c5cf',
+  bg: '#0e0f13'
+};
+const DEFAULTS = { ...params };
+
+let currentSeed = params.seed;
+let particles = [];
+let hosts = [];
+let ripples = [];
+let bgRGB = [14, 15, 19];
+
+/* ---------- helpers ---------- */
+
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m) return [14, 15, 19];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rebuild() {
+  randomSeed(currentSeed);
+  noiseSeed(currentSeed);
+  ripples = [];
+  bgRGB = hexToRgb(params.bg);
+
+  // Hosts — islands that breathe packets into the water.
+  hosts = [];
+  for (let i = 0; i < params.nodeCount; i++) {
+    hosts.push({
+      x: random(width * 0.12, width * 0.88),
+      y: random(height * 0.12, height * 0.88),
+      r: random(24, 60),
+      hue: random()
+    });
+  }
+
+  // Packets — agents that read the field and obey it for one step.
+  particles = [];
+  for (let i = 0; i < params.packets; i++) {
+    const origin = random(hosts);
+    particles.push({
+      x: origin.x + random(-origin.r, origin.r),
+      y: origin.y + random(-origin.r, origin.r),
+      px: 0, py: 0
+    });
+  }
+
+  background(bgRGB[0], bgRGB[1], bgRGB[2]);
+  drawGrid();
+}
+
+/* ---------- p5 lifecycle ---------- */
+
+function setup() {
+  const container = document.getElementById('canvas-container');
+  const canvas = createCanvas(1200, 1200);
+  canvas.parent(container);
+  pixelDensity(1);
+  rebuild();
+}
+
+function draw() {
+  // Fading memory: the past is allowed to haunt the present for a while.
+  noStroke();
+  fill(bgRGB[0], bgRGB[1], bgRGB[2], params.fadeRate);
+  rect(0, 0, width, height);
+
+  drawGrid();
+  updateField();
+  drawRipples();
+  drawHosts();
+}
+
+function drawGrid() {
+  // The ghost of a screen — the terminal substrate beneath the current.
+  stroke(255, 5);
+  strokeWeight(1);
+  const step = 60;
+  for (let x = 0; x <= width; x += step) line(x, 0, x, height);
+  for (let y = 0; y <= height; y += step) line(0, y, width, y);
+}
+
+function updateField() {
+  const t = frameCount * 0.003;
+  const cA = color(params.colorA);
+  const cB = color(params.colorB);
+  const s = params.flowScale * 0.002;
+  const s2 = s * 2.3;
+
+  for (const p of particles) {
+    // Layered Perlin noise: the slow weather of the field…
+    const n1 = noise(p.x * s, p.y * s, t);
+    let a = n1 * TWO_PI * 2.2 - TWO_PI;
+    // …plus a faster octave as turbulence — the rapids within the river.
+    if (params.turbulence > 0) {
+      const n2 = noise(p.x * s2 + 91.7, p.y * s2 + 31.2, t + 40);
+      a += (n2 - 0.5) * TWO_PI * 1.6 * params.turbulence;
+    }
+
+    p.px = p.x;
+    p.py = p.y;
+    p.x += Math.cos(a) * params.speed;
+    p.y += Math.sin(a) * params.speed;
+
+    // Edges wrap; the ocean has no shoreline.
+    if (p.x < 0) p.x += width;
+    else if (p.x > width) p.x -= width;
+    if (p.y < 0) p.y += height;
+    else if (p.y > height) p.y -= height;
+
+    // Handshake: a packet near a host may ignite an acknowledgement.
+    if (params.handshakeRate > 0) {
+      for (const h of hosts) {
+        if (Math.abs(p.x - h.x) < h.r * 3 && Math.abs(p.y - h.y) < h.r * 3) {
+          if (random() < params.handshakeRate * 0.02) {
+            ripples.push({ x: h.x, y: h.y, r: 6, a: 170 });
+          }
+          break;
+        }
+      }
+    }
+
+    // Color is drawn from the local field: fast currents flare, dead water settles.
+    stroke(lerpColor(cA, cB, n1));
+    strokeWeight(1.1);
+    line(p.px, p.py, p.x, p.y);
+  }
+}
+
+function drawRipples() {
+  noFill();
+  strokeWeight(1.4);
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    r.r += 1.3;
+    r.a *= 0.94;
+    if (r.a < 2) { ripples.splice(i, 1); continue; }
+    stroke(color(params.colorB), r.a);
+    circle(r.x, r.y, r.r);
+  }
+}
+
+function drawHosts() {
+  for (const h of hosts) {
+    const glow = color(params.colorB);
+    glow.setAlpha(36);
+    noStroke();
+    fill(glow);
+    circle(h.x, h.y, h.r * 2);
+    fill(234, 232, 226, 235);
+    circle(h.x, h.y, 5);
+  }
+}
+
+/* ---------- seed controls ---------- */
+
+function setSeed(seed) {
+  currentSeed = Math.max(1, Math.floor(seed));
+  document.getElementById('seed-display').textContent = String(currentSeed);
+  params.seed = currentSeed;
+  rebuild();
+}
+
+function bindSeed() {
+  document.getElementById('seed-prev').addEventListener('click', () => setSeed(currentSeed - 1));
+  document.getElementById('seed-next').addEventListener('click', () => setSeed(currentSeed + 1));
+  document.getElementById('seed-random').addEventListener('click', () => setSeed(Math.floor(random(1, 1000000))));
+  const go = () => {
+    const v = parseInt(document.getElementById('seed-jump').value, 10);
+    if (v) setSeed(v);
+  };
+  document.getElementById('seed-go').addEventListener('click', go);
+  document.getElementById('seed-jump').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+}
+
+/* ---------- parameter controls ---------- */
+
+const PARAM_DEFS = [
+  { key: 'packets', el: 'p-packets', val: 'v-packets', decimals: 0, rebuild: true },
+  { key: 'flowScale', el: 'p-flowScale', val: 'v-flowScale', decimals: 2, rebuild: false },
+  { key: 'turbulence', el: 'p-turbulence', val: 'v-turbulence', decimals: 2, rebuild: false },
+  { key: 'handshakeRate', el: 'p-handshakeRate', val: 'v-handshakeRate', decimals: 2, rebuild: false },
+  { key: 'fadeRate', el: 'p-fadeRate', val: 'v-fadeRate', decimals: 0, rebuild: false },
+  { key: 'speed', el: 'p-speed', val: 'v-speed', decimals: 2, rebuild: false },
+  { key: 'nodeCount', el: 'p-nodeCount', val: 'v-nodeCount', decimals: 0, rebuild: true }
+];
+
+function applyParam(d) {
+  const input = document.getElementById(d.el);
+  const display = document.getElementById(d.val);
+  params[d.key] = Number(input.value);
+  display.textContent = d.decimals ? Number(input.value).toFixed(d.decimals) : input.value;
+  if (d.rebuild) rebuild();
+}
+
+function bindParams() {
+  for (const d of PARAM_DEFS) {
+    document.getElementById(d.el).addEventListener('input', () => applyParam(d));
+    applyParam(d);
+  }
+}
+
+function syncParamsToUI() {
+  for (const d of PARAM_DEFS) {
+    document.getElementById(d.el).value = params[d.key];
+    applyParam(d);
+  }
+}
+
+/* ---------- color controls ---------- */
+
+function bindColors() {
+  document.getElementById('c-colorA').addEventListener('input', (e) => { params.colorA = e.target.value; });
+  document.getElementById('c-colorB').addEventListener('input', (e) => { params.colorB = e.target.value; });
+  document.getElementById('c-bg').addEventListener('input', (e) => {
+    params.bg = e.target.value;
+    bgRGB = hexToRgb(params.bg);
+  });
+}
+
+/* ---------- actions ---------- */
+
+function bindActions() {
+  document.getElementById('action-regen').addEventListener('click', () => rebuild());
+  document.getElementById('action-reset').addEventListener('click', () => {
+    params = { ...DEFAULTS };
+    currentSeed = DEFAULTS.seed;
+    document.getElementById('seed-display').textContent = String(currentSeed);
+    document.getElementById('seed-jump').value = '';
+    document.getElementById('c-colorA').value = params.colorA;
+    document.getElementById('c-colorB').value = params.colorB;
+    document.getElementById('c-bg').value = params.bg;
+    syncParamsToUI();
+  });
+  document.getElementById('action-download').addEventListener('click', () => {
+    saveCanvas(canvas, 'packet-drift-seed-' + currentSeed, 'png');
+  });
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  bindSeed();
+  bindParams();
+  bindColors();
+  bindActions();
+});
+</script>
+</body>
+</html>

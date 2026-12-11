@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import type { Group, Host, HistoryEntry, RdpEngine, Runbook, Settings, Snippet, TreeNode } from '@shared/types';
 import { createGroup, createHost } from '@shared/types';
-import { DEFAULT_CLIPBOARD_MAX_BYTES, enqueueClipboardRequest as queueClipboardRequest } from '@shared/clipboard-policy';
+import { DEFAULT_CLIPBOARD_MAX_BYTES, offerClipboardRequest } from '@shared/clipboard-policy';
 import type { ClipboardAskRequest } from '@shared/clipboard-policy';
 import { DEFAULT_FONT_FAMILY } from '@shared/fonts';
 import type { PasswordSaveScope, SessionState, UpdateStatus } from '@shared/ipc-contract';
@@ -21,6 +21,26 @@ import {
 } from '@shared/tree';
 
 let toastSeq = 0;
+
+/** Моменты принятых подтверждений по источникам — часы лимита частоты (см. offerClipboardRequest). */
+let clipboardRecent: Record<string, number[]> = {};
+/** Сколько запросов отброшено с прошлого тоста и таймер его отложенного показа. */
+let clipboardDropped = 0;
+let clipboardDropTimer: ReturnType<typeof setTimeout> | null = null;
+/** Тост об отброшенных запросах ждёт паузы: иначе флуд заменяется флудом уведомлений. */
+const CLIPBOARD_DROP_TOAST_MS = 2000;
+
+/** Сказать вслух, сколько запросов потеряно: молча отбрасывать чужой текст нельзя. */
+function noteClipboardDropped(count: number, toast: (message: string) => void): void {
+  clipboardDropped += count;
+  if (clipboardDropTimer) clearTimeout(clipboardDropTimer);
+  clipboardDropTimer = setTimeout(() => {
+    const dropped = clipboardDropped;
+    clipboardDropped = 0;
+    clipboardDropTimer = null;
+    toast(`Буфер обмена: отброшено запросов — ${dropped}. Источник копирует слишком часто`);
+  }, CLIPBOARD_DROP_TOAST_MS);
+}
 
 interface Toast {
   id: number;
@@ -348,8 +368,16 @@ export const useApp = create<AppState>((set, get) => ({
 
   setTree: (tree) => set({ tree }),
 
-  enqueueClipboardRequest: (request) =>
-    set((s) => ({ clipboardRequests: queueClipboardRequest(s.clipboardRequests, request) })),
+  enqueueClipboardRequest: (request) => {
+    const update = offerClipboardRequest(
+      { queue: get().clipboardRequests, recent: clipboardRecent },
+      request,
+      Date.now()
+    );
+    clipboardRecent = update.state.recent;
+    if (update.dropped > 0) noteClipboardDropped(update.dropped, get().pushToast);
+    set({ clipboardRequests: update.state.queue });
+  },
 
   resolveClipboardRequest: () => set((s) => ({ clipboardRequests: s.clipboardRequests.slice(1) })),
 

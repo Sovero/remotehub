@@ -7,6 +7,7 @@ import 'xterm/css/xterm.css';
 import { parseOsc52 } from '@shared/osc52';
 import { copyTextToClipboard, readClipboardText } from '../lib/clipboard';
 import { offerRemoteClipboard } from '../lib/remote-clipboard';
+import { createTermCopyPaste } from '../lib/term-selection';
 import { registerTermPaste } from '../lib/termRegistry';
 import { useApp, type SessionTab } from '../store';
 import Icon from './Icon';
@@ -192,6 +193,19 @@ export default function TerminalPane({
     const container = containerRef.current;
     if (!container) return;
 
+    // Терминал берём в момент события: он пересоздаётся при смене вкладки.
+    const copyPaste = createTermCopyPaste(
+      {
+        getSelection: () => termRef.current?.getSelection() ?? '',
+        clearSelection: () => termRef.current?.clearSelection()
+      },
+      {
+        copy: copyTextToClipboard,
+        read: readClipboardText,
+        paste: requestPaste
+      }
+    );
+
     const onKeyDown = (e: KeyboardEvent): void => {
       const term = termRef.current;
       if (!term) return;
@@ -203,21 +217,23 @@ export default function TerminalPane({
         e.preventDefault();
       }
     };
-    // Правая кнопка: есть выделение — копируем его (как в Termius/PuTTY),
-    // нет выделения — вставляем. Раньше клик всегда вставлял, и выделенный
-    // текст нельзя было скопировать мышью.
+    // Снимок выделения берём в фазе перехвата: xterm обработает mousedown позже
+    // и в режиме мыши сбросит выделение раньше, чем придёт contextmenu.
+    const onMouseDown = (e: MouseEvent): void => copyPaste.mouseDown(e.button);
+    const onMouseUp = (): void => copyPaste.mouseUp();
     const onContextMenu = (e: MouseEvent): void => {
       e.preventDefault();
-      const term = termRef.current;
-      if (!term) return;
-      if (copySelection(term)) return;
-      void readClipboardText().then(requestPaste);
+      copyPaste.contextMenu();
     };
     container.addEventListener('keydown', onKeyDown);
+    container.addEventListener('mousedown', onMouseDown, true);
     container.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('mouseup', onMouseUp);
     return () => {
       container.removeEventListener('keydown', onKeyDown);
+      container.removeEventListener('mousedown', onMouseDown, true);
       container.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('mouseup', onMouseUp);
     };
   }, [requestPaste]);
 

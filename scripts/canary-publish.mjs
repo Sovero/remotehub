@@ -4,14 +4,15 @@
  *
  * Что делает:
  *  1. Находит draft-релиз тега (--tag v0.1.31 или текущая версия package.json).
- *  2. Проверяет, что у релиза есть ровно два ассета: installer exe + latest.yml.
- *  3. Сверяет sha512 из latest.yml с фактическим дайджестом ассета
- *     (electron-updater проверяет base64-дайджест — сверяем так же).
- *  4. Сверяет version в latest.yml с тегом.
- *  5. Если передан --notes <файл> — заменяет тело релиза на него (иначе
+ *  2. **До публикации** проверяет черновик обязательным шагом релиза —
+ *     scripts/verify-update-feed.mjs: ассеты, version/size/url в latest.yml,
+ *     sha512 скачанного exe, невидимость черновика для апдейтера.
+ *  3. Если передан --notes <файл> — заменяет тело релиза на него (иначе
  *     остаются автосгенерированные notes из CI).
- *  6. Публикует draft (make_latest=false не трогаем: latest-флагом управляет
- *     электрон-апдейтер сам, ему важен только факт публикации).
+ *  4. Публикует draft.
+ *  5. **После публикации** проверяет раздачу тем же чекером в стадии published:
+ *     /releases/latest отдаёт именно этот тег, latest.yml и exe доступны
+ *     анонимно, размер совпадает. Без этого релиз считается невыпущенным.
  *
  * До шага публикации скрипт ничего не меняет — его можно запускать повторно
  * как read-only проверку (без --publish он только верифицирует и печатает план).
@@ -22,7 +23,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { verifyFeed } from './verify-update-feed.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -70,32 +71,13 @@ if (!ymlAsset || !exeAsset) {
 }
 console.log(`canary-publish: ассеты на месте: ${exeAsset.name}, latest.yml (${exeAsset.size} байт exe)`);
 
-// 3. latest.yml: версия + sha512 vs фактический дайджест exe.
-// Скачиваем ассет (а не читаем локальный файл) — сверка честная только против
-// того, что реально опубликовано в draft.
-let yml;
+// 3. Обязательная проверка черновика (до публикации): ассеты, latest.yml,
+//    version/размер/имя ассета, sha512 скачанного exe, canary-невидимость.
 try {
-  gh(['release', 'download', tag, '--pattern', 'latest.yml', '--dir', resolve(root, 'release'), '--clobber']);
-  yml = readFileSync(resolve(root, 'release', 'latest.yml'), 'utf8');
+  await verifyFeed({ tag, expect: 'draft', deep: true, log: (m) => console.log(`canary-publish:${m}`) });
 } catch (e) {
-  die(`не удалось скачать latest.yml из draft: ${(e)?.message ?? e}`);
+  die(`проверка черновика не пройдена — публиковать нельзя.\n${e?.message ?? e}`);
 }
-const ymlVersion = /^version:\s*(\S+)/m.exec(yml)?.[1];
-const ymlSha = /sha512:\s*(\S+)/.exec(yml)?.[1];
-if (!ymlVersion || !ymlSha) die('latest.yml не содержит version/sha512 — файл повреждён?');
-if (ymlVersion !== tag.slice(1)) {
-  die(`latest.yml описывает версию ${ymlVersion}, а тег — ${tag.slice(1)}: рассинхрон.`);
-}
-
-// Дайджест считаем по скачанному exe — только так сверка честная.
-console.log('canary-publish: скачиваю exe для сверки sha512 (может занять минуту)...');
-const exePath = resolve(root, 'release', exeAsset.name);
-gh(['release', 'download', tag, '--pattern', exeAsset.name, '--dir', resolve(root, 'release'), '--clobber']);
-const actualSha = createHash('sha512').update(readFileSync(exePath)).digest('base64');
-if (actualSha !== ymlSha) {
-  die(`sha512 не сходится: latest.yml=${ymlSha}, фактический=${actualSha} — ассет побит?`);
-}
-console.log('canary-publish: sha512 latest.yml == фактический дайджест exe ✓');
 
 // 4. Notes.
 if (notesFile) {
@@ -112,4 +94,18 @@ if (!doPublish) {
 }
 
 gh(['release', 'edit', tag, '--draft=false']);
-console.log(`canary-publish: ${tag} опубликован — electron-updater начнёт раздавать обновление.`);
+console.log(`canary-publish: ${tag} опубликован.`);
+
+// 6. Обязательная проверка раздачи после публикации: именно тем путём, которым
+//    ходит electron-updater. Релиз без неё считается невыпущенным.
+//    sha512 здесь повторно не считаем (112 МБ): ассеты неизменяемы, а их
+//    дайджест уже сверен на черновике; при сомнениях — `npm run verify:feed
+//    -- --tag ${tag} --deep`.
+try {
+  await verifyFeed({ tag, expect: 'published', log: (m) => console.log(`canary-publish:${m}`) });
+} catch (e) {
+  die(
+    `${tag} опубликован, но раздача не подтвердилась — проверьте latest.yml и откат по docs/release-playbook.md §5.\n${e?.message ?? e}`
+  );
+}
+console.log(`canary-publish: раздача ${tag} подтверждена — electron-updater раздаёт обновление.`);

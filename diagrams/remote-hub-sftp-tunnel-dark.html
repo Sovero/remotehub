@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Remote Hub — SFTP &amp; Tunnel Detail</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background: #020617;
+      min-height: 100vh;
+      padding: 2rem;
+      color: white;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    .header {
+      margin-bottom: 2rem;
+    }
+
+    .header-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .pulse-dot {
+      width: 12px;
+      height: 12px;
+      background: #34d399;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    .subtitle {
+      color: #94a3b8;
+      font-size: 0.875rem;
+      margin-left: 1.75rem;
+    }
+
+    .diagram-container {
+      background: rgba(15, 23, 42, 0.5);
+      border-radius: 1rem;
+      border: 1px solid #1e293b;
+      padding: 1.5rem;
+      overflow-x: auto;
+      margin-bottom: 2rem;
+    }
+
+    .diagram-title {
+      color: #64748b;
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+    }
+
+    svg {
+      width: 100%;
+      min-width: 900px;
+      display: block;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin-top: 2rem;
+    }
+
+    .card {
+      background: rgba(15, 23, 42, 0.5);
+      border-radius: 0.75rem;
+      border: 1px solid #1e293b;
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .card-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .card-dot.cyan { background: #22d3ee; }
+    .card-dot.emerald { background: #34d399; }
+    .card-dot.violet { background: #a78bfa; }
+    .card-dot.amber { background: #fbbf24; }
+    .card-dot.rose { background: #fb7185; }
+
+    .card h3 {
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+
+    .card ul {
+      list-style: none;
+      color: #94a3b8;
+      font-size: 0.75rem;
+    }
+
+    .card li {
+      margin-bottom: 0.375rem;
+    }
+
+    .footer {
+      text-align: center;
+      margin-top: 1.5rem;
+      color: #475569;
+      font-size: 0.75rem;
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 0.5rem;
+      margin-left: auto;
+      flex-shrink: 0;
+      align-items: center;
+    }
+    .toolbar-toggle {
+      background: transparent;
+      border: none;
+      color: #475569;
+      cursor: pointer;
+      font-size: 1.25rem;
+      line-height: 1;
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.375rem;
+      transition: color 0.2s, background 0.2s;
+    }
+    .toolbar-toggle:hover { color: #94a3b8; background: rgba(30, 41, 59, 0.5); }
+    .toolbar-actions {
+      display: none;
+      gap: 0.5rem;
+    }
+    .toolbar.expanded .toolbar-actions { display: flex; }
+    .toolbar-actions button {
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid #334155;
+      color: #94a3b8;
+      padding: 0.375rem 0.75rem;
+      border-radius: 0.375rem;
+      font-family: inherit;
+      font-size: 0.75rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .toolbar-actions button:hover {
+      background: rgba(51, 65, 85, 0.8);
+      color: white;
+      border-color: #475569;
+    }
+
+    @media print {
+      body { background: #020617; padding: 1rem; }
+      .toolbar { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="report-container">
+    <!-- Header -->
+    <div class="header">
+      <div class="header-row">
+        <div class="pulse-dot"></div>
+        <h1>Remote Hub — SFTP &amp; Tunnel Data Paths</h1>
+        <div class="toolbar">
+          <div class="toolbar-actions">
+            <button onclick="copyAsImage(this)">📋 Copy</button>
+            <button onclick="downloadPNG(this)">🖼️ PNG</button>
+            <button onclick="downloadPDF(this)">📄 PDF</button>
+          </div>
+          <button class="toolbar-toggle" onclick="this.parentElement.classList.toggle('expanded')" title="Export options" aria-label="Export options">⋯</button>
+        </div>
+      </div>
+      <p class="subtitle">Chunked file transfer (SFTP) · SSH port-forwarding tunnels — detail view</p>
+    </div>
+
+    <!-- ==================== DIAGRAM 1: SFTP ==================== -->
+    <div class="diagram-container">
+      <p class="diagram-title">1 · SFTP chunked transfer — download (remote→local) &amp; upload (local→remote)</p>
+      <svg viewBox="0 0 1200 840">
+        <defs>
+          <marker id="d1-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#64748b" />
+          </marker>
+          <marker id="d1-emerald" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#34d399" />
+          </marker>
+          <marker id="d1-cyan" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#22d3ee" />
+          </marker>
+          <marker id="d1-violet" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#a78bfa" />
+          </marker>
+          <pattern id="d1-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+          </pattern>
+        </defs>
+
+        <rect width="100%" height="100%" fill="url(#d1-grid)" />
+
+        <!-- ARROWS -->
+        <line x1="250" y1="236" x2="250" y2="300" stroke="#64748b" stroke-width="1.5" marker-end="url(#d1-arrowhead)"/>
+        <text x="262" y="272" fill="#64748b" font-size="7">sftp:download / upload / list</text>
+
+        <line x1="250" y1="366" x2="250" y2="440" stroke="#64748b" stroke-width="1.5" marker-end="url(#d1-arrowhead)"/>
+        <text x="262" y="406" fill="#64748b" font-size="7">invoke · ipcMain</text>
+
+        <line x1="460" y1="485" x2="740" y2="485" stroke="#34d399" stroke-width="1.5" marker-end="url(#d1-emerald)"/>
+        <text x="600" y="478" fill="#34d399" font-size="7" text-anchor="middle">readdir · stat · createReadStream(remote)</text>
+
+        <line x1="740" y1="512" x2="460" y2="512" stroke="#34d399" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#d1-emerald)"/>
+        <text x="600" y="505" fill="#34d399" font-size="7" text-anchor="middle">chunks ↓ download (remote→local)</text>
+
+        <line x1="460" y1="545" x2="740" y2="545" stroke="#34d399" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#d1-emerald)"/>
+        <text x="600" y="538" fill="#34d399" font-size="7" text-anchor="middle">chunks ↑ upload · createWriteStream(remote)</text>
+
+        <line x1="250" y1="580" x2="250" y2="640" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#d1-violet)"/>
+        <text x="262" y="614" fill="#a78bfa" font-size="7">createReadStream / createWriteStream · readdirSync / statSync</text>
+
+        <line x1="470" y1="455" x2="470" y2="366" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#d1-cyan)"/>
+        <text x="482" y="414" fill="#22d3ee" font-size="7">sftp:progress</text>
+
+        <line x1="470" y1="366" x2="470" y2="236" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#d1-cyan)"/>
+        <text x="482" y="305" fill="#22d3ee" font-size="7">event → pane</text>
+
+        <!-- REGIONS -->
+        <rect x="20" y="120" width="680" height="620" rx="12" fill="rgba(251, 191, 36, 0.04)" stroke="#fbbf24" stroke-width="1" stroke-dasharray="8,4"/>
+        <text x="32" y="136" fill="#fbbf24" font-size="10" font-weight="600">Remote Hub — Windows desktop (Electron)</text>
+
+        <rect x="720" y="440" width="460" height="170" rx="12" fill="rgba(30, 41, 59, 0.15)" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,4"/>
+        <text x="732" y="456" fill="#94a3b8" font-size="9" font-weight="600">Remote host — external</text>
+
+        <!-- COMPONENTS -->
+        <rect x="40" y="150" width="420" height="86" rx="6" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="250" y="172" fill="white" font-size="12" font-weight="600" text-anchor="middle">Renderer · SFTP pane</text>
+        <text x="250" y="190" fill="#94a3b8" font-size="9" text-anchor="middle">two-panel file browser (local + remote)</text>
+        <text x="250" y="206" fill="#94a3b8" font-size="9" text-anchor="middle">progress bar · partial-file badge</text>
+        <text x="250" y="222" fill="#94a3b8" font-size="9" text-anchor="middle">theme &amp; accent aware</text>
+
+        <rect x="40" y="300" width="420" height="66" rx="6" fill="rgba(251, 146, 60, 0.3)" stroke="#fb923c" stroke-width="1.5"/>
+        <text x="250" y="320" fill="white" font-size="12" font-weight="600" text-anchor="middle">IPC Bridge</text>
+        <text x="250" y="338" fill="#94a3b8" font-size="9" text-anchor="middle">sftp:list / download / upload / mkdir / rename / remove</text>
+        <text x="250" y="354" fill="#94a3b8" font-size="9" text-anchor="middle">sftp:progress (event → renderer)</text>
+
+        <rect x="40" y="440" width="420" height="140" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="250" y="460" fill="white" font-size="12" font-weight="600" text-anchor="middle">SftpManager</text>
+        <text x="250" y="478" fill="#94a3b8" font-size="9" text-anchor="middle">open: Client.sftp() → SFTPWrapper</text>
+        <text x="250" y="494" fill="#94a3b8" font-size="9" text-anchor="middle">download: stat(remote) → total → createReadStream</text>
+        <text x="250" y="510" fill="#94a3b8" font-size="9" text-anchor="middle">upload: statSync(local) → createReadStream(local)</text>
+        <text x="250" y="526" fill="#94a3b8" font-size="9" text-anchor="middle">chunk: transferred += chunk.length → onProgress</text>
+        <text x="250" y="542" fill="#94a3b8" font-size="9" text-anchor="middle">done: finish / close · partial-file on error</text>
+        <text x="250" y="562" fill="#34d399" font-size="8" text-anchor="middle">rs.pipe(ws) — streaming, constant memory</text>
+
+        <rect x="40" y="640" width="420" height="70" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="250" y="660" fill="white" font-size="11" font-weight="600" text-anchor="middle">Local FS</text>
+        <text x="250" y="678" fill="#94a3b8" font-size="8" text-anchor="middle">createWriteStream(local) · createReadStream(local)</text>
+        <text x="250" y="694" fill="#94a3b8" font-size="8" text-anchor="middle">readdirSync · statSync</text>
+
+        <rect x="740" y="465" width="420" height="130" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="950" y="487" fill="white" font-size="11" font-weight="600" text-anchor="middle">SSH server</text>
+        <text x="950" y="505" fill="#94a3b8" font-size="8" text-anchor="middle">sshd · TCP :22</text>
+        <text x="950" y="523" fill="#94a3b8" font-size="8" text-anchor="middle">SFTP subsystem</text>
+        <text x="950" y="541" fill="#94a3b8" font-size="8" text-anchor="middle">createReadStream / createWriteStream (remote)</text>
+        <text x="950" y="559" fill="#94a3b8" font-size="8" text-anchor="middle">remote files</text>
+
+        <!-- LEGEND -->
+        <rect x="40" y="775" width="16" height="10" rx="2" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1"/>
+        <text x="62" y="783" fill="#94a3b8" font-size="8">Frontend</text>
+
+        <rect x="160" y="775" width="16" height="10" rx="2" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1"/>
+        <text x="182" y="783" fill="#94a3b8" font-size="8">Backend</text>
+
+        <rect x="280" y="775" width="16" height="10" rx="2" fill="rgba(251, 146, 60, 0.3)" stroke="#fb923c" stroke-width="1"/>
+        <text x="302" y="783" fill="#94a3b8" font-size="8">Message Bus</text>
+
+        <rect x="420" y="775" width="16" height="10" rx="2" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1"/>
+        <text x="442" y="783" fill="#94a3b8" font-size="8">Storage</text>
+
+        <rect x="550" y="775" width="16" height="10" rx="2" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1"/>
+        <text x="572" y="783" fill="#94a3b8" font-size="8">External</text>
+
+        <line x1="680" y1="780" x2="700" y2="780" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="3,3"/>
+        <text x="706" y="783" fill="#94a3b8" font-size="8">events / progress</text>
+
+        <line x1="40" y1="812" x2="60" y2="812" stroke="#34d399" stroke-width="1.5" stroke-dasharray="3,3"/>
+        <text x="66" y="815" fill="#94a3b8" font-size="8">dashed = data chunks · solid = request / command</text>
+      </svg>
+    </div>
+
+    <!-- ==================== DIAGRAM 2: TUNNEL ==================== -->
+    <div class="diagram-container">
+      <p class="diagram-title">2 · SSH port-forwarding — local client → 127.0.0.1:localPort → forwardOut → target</p>
+      <svg viewBox="0 0 1200 720">
+        <defs>
+          <marker id="d2-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#64748b" />
+          </marker>
+          <marker id="d2-emerald" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#34d399" />
+          </marker>
+          <pattern id="d2-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+          </pattern>
+        </defs>
+
+        <rect width="100%" height="100%" fill="url(#d2-grid)" />
+
+        <!-- ARROWS -->
+        <line x1="260" y1="245" x2="320" y2="245" stroke="#64748b" stroke-width="1.5" marker-end="url(#d2-arrowhead)"/>
+        <text x="290" y="238" fill="#64748b" font-size="7" text-anchor="middle">TCP connect</text>
+        <text x="290" y="272" fill="#64748b" font-size="7" text-anchor="middle">127.0.0.1:localPort</text>
+
+        <line x1="600" y1="245" x2="660" y2="245" stroke="#34d399" stroke-width="1.5" marker-end="url(#d2-emerald)"/>
+        <text x="630" y="238" fill="#34d399" font-size="7" text-anchor="middle">socket ⇄ stream</text>
+
+        <line x1="840" y1="245" x2="920" y2="245" stroke="#34d399" stroke-width="1.5" marker-end="url(#d2-emerald)"/>
+        <text x="880" y="232" fill="#34d399" font-size="7" text-anchor="middle">forwardOut(127.0.0.1, localPort, targetHost, targetPort)</text>
+
+        <line x1="1040" y1="290" x2="1040" y2="380" stroke="#64748b" stroke-width="1.5" marker-end="url(#d2-arrowhead)"/>
+        <text x="1052" y="330" fill="#64748b" font-size="7">direct-tcpip</text>
+        <text x="1052" y="342" fill="#64748b" font-size="7">→ target</text>
+
+        <!-- REGIONS -->
+        <rect x="20" y="150" width="860" height="180" rx="12" fill="rgba(251, 191, 36, 0.04)" stroke="#fbbf24" stroke-width="1" stroke-dasharray="8,4"/>
+        <text x="32" y="166" fill="#fbbf24" font-size="10" font-weight="600">Remote Hub — Windows desktop (Electron)</text>
+
+        <rect x="900" y="170" width="280" height="320" rx="12" fill="rgba(30, 41, 59, 0.15)" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,4"/>
+        <text x="912" y="186" fill="#94a3b8" font-size="9" font-weight="600">Remote hosts — external</text>
+
+        <!-- COMPONENTS -->
+        <rect x="40" y="200" width="220" height="90" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="150" y="222" fill="white" font-size="11" font-weight="600" text-anchor="middle">Local client</text>
+        <text x="150" y="242" fill="#94a3b8" font-size="8" text-anchor="middle">psql · DBeaver · browser</text>
+        <text x="150" y="260" fill="#94a3b8" font-size="8" text-anchor="middle">127.0.0.1:localPort</text>
+
+        <rect x="320" y="200" width="280" height="110" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="460" y="222" fill="white" font-size="11" font-weight="600" text-anchor="middle">TunnelManager · net.Server</text>
+        <text x="460" y="242" fill="#94a3b8" font-size="8" text-anchor="middle">add(sessionId, host, cred,</text>
+        <text x="460" y="258" fill="#94a3b8" font-size="8" text-anchor="middle">localPort, targetHost, targetPort)</text>
+        <text x="460" y="274" fill="#94a3b8" font-size="8" text-anchor="middle">validate → connect → listen</text>
+        <text x="460" y="290" fill="#94a3b8" font-size="8" text-anchor="middle">server.listen(localPort, 127.0.0.1)</text>
+
+        <rect x="660" y="200" width="180" height="90" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="750" y="222" fill="white" font-size="11" font-weight="600" text-anchor="middle">SSH Client</text>
+        <text x="750" y="242" fill="#94a3b8" font-size="8" text-anchor="middle">one per session</text>
+        <text x="750" y="260" fill="#94a3b8" font-size="8" text-anchor="middle">forwardOut(...)</text>
+
+        <rect x="920" y="200" width="240" height="90" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="1040" y="222" fill="white" font-size="11" font-weight="600" text-anchor="middle">SSH server</text>
+        <text x="1040" y="242" fill="#94a3b8" font-size="8" text-anchor="middle">sshd · TCP :22</text>
+        <text x="1040" y="260" fill="#94a3b8" font-size="8" text-anchor="middle">direct-tcpip channel</text>
+
+        <rect x="920" y="380" width="240" height="90" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="1040" y="402" fill="white" font-size="11" font-weight="600" text-anchor="middle">Target service</text>
+        <text x="1040" y="422" fill="#94a3b8" font-size="8" text-anchor="middle">targetHost:targetPort</text>
+        <text x="1040" y="440" fill="#94a3b8" font-size="8" text-anchor="middle">PostgreSQL :5432 · web :8080</text>
+
+        <!-- LIFECYCLE NOTES -->
+        <text x="32" y="362" fill="#94a3b8" font-size="8">add() → validate ports (1–65535) → SSH connect (ready) → net.Server listen (active=true)</text>
+        <text x="32" y="378" fill="#94a3b8" font-size="8">per-connection: socket.pipe(stream) ⇄ stream.pipe(socket) · EADDRINUSE → "port busy"</text>
+        <text x="32" y="394" fill="#94a3b8" font-size="8">stopAll(): close servers + client.end() when the session tab closes</text>
+
+        <!-- LEGEND -->
+        <rect x="40" y="500" width="16" height="10" rx="2" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1"/>
+        <text x="62" y="508" fill="#94a3b8" font-size="8">Backend</text>
+
+        <rect x="160" y="500" width="16" height="10" rx="2" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1"/>
+        <text x="182" y="508" fill="#94a3b8" font-size="8">External / client</text>
+
+        <rect x="340" y="500" width="16" height="10" rx="2" fill="transparent" stroke="#fbbf24" stroke-width="1" stroke-dasharray="4,4"/>
+        <text x="362" y="508" fill="#94a3b8" font-size="8">Region / boundary</text>
+
+        <line x1="520" y1="505" x2="540" y2="505" stroke="#34d399" stroke-width="1.5" stroke-dasharray="3,3"/>
+        <text x="546" y="508" fill="#94a3b8" font-size="8">bidirectional data (pipe)</text>
+      </svg>
+    </div>
+
+    <!-- Info Cards -->
+    <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>SFTP transfer</h3>
+        </div>
+        <ul>
+          <li>• Chunked streaming — rs.pipe(ws)</li>
+          <li>• Progress events sftp:progress {transferred, total}</li>
+          <li>• Partial-file badge on error (N of M)</li>
+          <li>• O(N) time · O(B) constant-memory buffer</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot amber"></div>
+          <h3>Port-forwarding</h3>
+        </div>
+        <ul>
+          <li>• One SSH session per app session</li>
+          <li>• net.Server on 127.0.0.1:localPort</li>
+          <li>• forwardOut → direct-tcpip channel</li>
+          <li>• EADDRINUSE → "port busy"</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot rose"></div>
+          <h3>Shared security</h3>
+        </div>
+        <ul>
+          <li>• resolveAuth → DPAPI / key / agent / dialog</li>
+          <li>• Tunnels close with the session tab</li>
+          <li>• Secrets never leave the machine</li>
+          <li>• Same SSH channel reused by SFTP + tunnels</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <p class="footer">
+      Remote Hub · v0.1.0 · SFTP &amp; tunnel detail · 2026-08
+    </p>
+  </div>
+
+  <script>
+    async function copyAsImage(btn) {
+      const orig = btn.textContent;
+      try {
+        const el = document.getElementById('report-container');
+        const r = el.getBoundingClientRect();
+        const pad = 32;
+        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+        const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        btn.textContent = '✓ Copied!';
+      } catch (e) {
+        btn.textContent = '✗ Failed';
+      }
+      setTimeout(() => btn.textContent = orig, 2000);
+    }
+
+    async function downloadPNG(btn) {
+      const orig = btn.textContent;
+      btn.textContent = '⏳ ...';
+      try {
+        const el = document.getElementById('report-container');
+        const r = el.getBoundingClientRect();
+        const pad = 32;
+        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+        const link = document.createElement('a');
+        link.download = 'remote-hub-sftp-tunnel.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        btn.textContent = '✓ Done!';
+      } catch (e) {
+        btn.textContent = '✗ Failed';
+      }
+      setTimeout(() => btn.textContent = orig, 2000);
+    }
+
+    async function downloadPDF(btn) {
+      const orig = btn.textContent;
+      btn.textContent = '⏳ ...';
+      try {
+        const el = document.getElementById('report-container');
+        const r = el.getBoundingClientRect();
+        const pad = 32;
+        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const orientation = canvas.width > canvas.height ? 'landscape' : 'portrait';
+        const pdf = new jsPDF({ orientation, unit: 'px', format: [canvas.width, canvas.height], hotfixes: ['px_scaling'] });
+        pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+        pdf.save('remote-hub-sftp-tunnel.pdf');
+        btn.textContent = '✓ Done!';
+      } catch (e) {
+        btn.textContent = '✗ Failed';
+      }
+      setTimeout(() => btn.textContent = orig, 2000);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+name: Update Feed
+
+# Обязательная проверка раздачи автообновления (docs/release-playbook.md §3.7).
+# Сам релиз собирается в release.yml, публикуется вручную (canary-ворота), а
+# этот workflow следит, что опубликованное реально доезжает до пользователей:
+#
+#  1. release: published — сразу после публикации: /releases/latest обязан
+#     указывать на этот тег, latest.yml и exe — скачиваться анонимно, sha512
+#     скачанного exe — совпадать с latest.yml.
+#  2. schedule — раз в сутки: тот же набор проверок для текущего
+#     /releases/latest. Ловит деградацию раздачи без участия человека
+#     (удалённый ассет, слетевший latest-флаг, перезалитый latest.yml).
+#  3. workflow_dispatch — ручной прогон, при необходимости по конкретному тегу.
+#
+# Провал = раздача сломана и обновление до пользователей не доходит.
+
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег для проверки (пусто — текущий /releases/latest)'
+        required: false
+      deep:
+        description: 'Сверять sha512 скачанного exe (112 МБ, медленнее)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-feed
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # Проверка ходит тем же путём, что electron-updater: публичный
+      # /releases/latest → latest.yml → exe. Токен нужен только для gh api
+      # (черновиков в этой стадии уже нет); ассеты скачиваются анонимно.
+      - name: Verify the published update feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          DEEP: ${{ (github.event_name == 'release' || inputs.deep) && '--deep' || '' }}
+        run: |
+          set -euo pipefail
+          ARGS="--expect published"
+          if [ -n "${TAG:-}" ]; then
+            ARGS="$ARGS --tag $TAG"
+          else
+            ARGS="$ARGS --latest"
+          fi
+          if [ -n "${DEEP:-}" ]; then
+            ARGS="$ARGS --deep"
+          fi
+          echo "verify-update-feed $ARGS"
+          node scripts/verify-update-feed.mjs $ARGS

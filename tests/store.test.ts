@@ -144,6 +144,62 @@ describe('settings', () => {
   });
 });
 
+describe('миграция настроек OSC 52 → общая политика буфера', () => {
+  /** Записать settings.json ровно так, как его оставила версия до общей политики. */
+  const writeLegacy = (settings: Record<string, unknown>) =>
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ schemaVersion: 1, settings }), 'utf8');
+
+  it('переносит старую политику в общую', () => {
+    writeLegacy({ osc52Policy: 'deny' });
+
+    expect(store.loadSettings().data.clipboardPolicy).toBe('deny');
+  });
+
+  it('переносит старый предел размера в общий', () => {
+    writeLegacy({ osc52MaxBytes: 4096 });
+
+    const settings = store.loadSettings().data;
+    expect(settings.clipboardMaxBytes).toBe(4096);
+    expect(settings.clipboardPolicy).toBe(DEFAULT_SETTINGS.clipboardPolicy);
+  });
+
+  it('новое поле приоритетнее старого', () => {
+    writeLegacy({ osc52Policy: 'deny', clipboardPolicy: 'allow', osc52MaxBytes: 1, clipboardMaxBytes: 2 });
+
+    const settings = store.loadSettings().data;
+    expect(settings.clipboardPolicy).toBe('allow');
+    expect(settings.clipboardMaxBytes).toBe(2);
+  });
+
+  it('старые ключи не возвращаются в settings.json', () => {
+    writeLegacy({ osc52Policy: 'deny', osc52MaxBytes: 4096, theme: 'light' });
+
+    const loaded = store.loadSettings();
+    expect('osc52Policy' in loaded.data).toBe(false);
+    expect('osc52MaxBytes' in loaded.data).toBe(false);
+
+    store.saveSettings(loaded.data);
+    const raw = readFileSync(join(dir, 'settings.json'), 'utf8');
+    expect(raw).not.toContain('osc52');
+    // Перенесённое значение при этом осталось.
+    expect(JSON.parse(raw).settings.clipboardPolicy).toBe('deny');
+  });
+
+  it('ноль как предел переносится: «без ограничения» — осмысленное значение', () => {
+    writeLegacy({ osc52MaxBytes: 0 });
+
+    expect(store.loadSettings().data.clipboardMaxBytes).toBe(0);
+  });
+
+  it('без старых ключей остаются значения по умолчанию', () => {
+    writeLegacy({ theme: 'light' });
+
+    const settings = store.loadSettings().data;
+    expect(settings.clipboardPolicy).toBe(DEFAULT_SETTINGS.clipboardPolicy);
+    expect(settings.clipboardMaxBytes).toBe(DEFAULT_SETTINGS.clipboardMaxBytes);
+  });
+});
+
 describe('credentials', () => {
   it('хранит шифротексты как есть и возвращает их же', () => {
     const sets: CredentialSet[] = [

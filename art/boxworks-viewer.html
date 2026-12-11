@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Boxworks — конструктор коробок</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<style>
+  :root {
+    --bg: #101216;
+    --panel: #171a21;
+    --card: #1d212b;
+    --line: #2a2f3b;
+    --text: #e6e4df;
+    --muted: #8d93a1;
+    --accent: #cc785c;
+    --accent-dim: #a35f49;
+    --ok: #7fb069;
+    --warn: #d9a066;
+    --bad: #c14b4b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    display: flex;
+    overflow: hidden;
+  }
+  .sidebar {
+    width: 340px; flex-shrink: 0; background: var(--panel);
+    border-right: 1px solid var(--line); padding: 20px 18px 16px;
+    overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+  }
+  h1 { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+  h1 em { font-style: italic; color: var(--accent); font-weight: 500; }
+  .subtitle { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .section-title {
+    font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.13em; color: var(--muted); margin-top: 4px;
+  }
+  .btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    border-radius: 6px; padding: 9px 12px; font-family: inherit; font-size: 12.5px;
+    font-weight: 500; cursor: pointer; transition: background .12s ease, border-color .12s ease;
+    width: 100%;
+  }
+  .btn:hover { background: #242834; border-color: var(--accent-dim); }
+  .btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn--primary:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent-dim); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn--ghost { background: transparent; }
+  .btn-row { display: flex; gap: 6px; }
+  .btn-row .btn { flex: 1; }
+  .dropzone {
+    border: 1.5px dashed var(--line); border-radius: 10px; padding: 20px 14px;
+    text-align: center; color: var(--muted); font-size: 12px; cursor: pointer;
+    transition: border-color .15s ease, background .15s ease; line-height: 1.5;
+  }
+  .dropzone:hover, .dropzone.over {
+    border-color: var(--accent); background: rgba(204,120,92,.06); color: var(--text);
+  }
+  .dropzone b { color: var(--text); font-weight: 500; }
+  .items { display: flex; flex-direction: column; gap: 8px; }
+  .item-card {
+    display: flex; gap: 10px; padding: 8px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 8px; align-items: center;
+  }
+  .item-card img {
+    width: 52px; height: 52px; object-fit: cover; border-radius: 6px;
+    border: 1px solid var(--line); background: #fff;
+  }
+  .item-meta { flex: 1; min-width: 0; }
+  .item-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item-dims { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .item-dims input {
+    width: 42px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 4px; color: var(--text); font-size: 10.5px; padding: 2px 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .item-del {
+    border: none; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: 14px; padding: 4px; line-height: 1; border-radius: 4px;
+  }
+  .item-del:hover { color: var(--bad); background: rgba(193,75,75,.1); }
+  .box-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .box-card h3 { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
+  .box-card h3 .dims { color: var(--muted); font-size: 10.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .layers { display: flex; flex-direction: column; gap: 4px; }
+  .layer-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    font-size: 11.5px; cursor: grab;
+  }
+  .layer-row.dragging { opacity: .4; }
+  .layer-row .layer-icon { width: 16px; text-align: center; opacity: .8; flex-shrink: 0; }
+  .layer-row .layer-name { flex: 1; }
+  .layer-row .layer-count { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .layer-row .grip { color: var(--muted); cursor: grab; font-size: 12px; letter-spacing: 1px; }
+  .btn-mini {
+    border: 1px solid var(--line); background: transparent; color: var(--muted);
+    border-radius: 4px; cursor: pointer; padding: 2px 7px; font-size: 11px;
+  }
+  .btn-mini:hover { color: var(--text); border-color: var(--accent-dim); }
+  .viewport { flex: 1; position: relative; background: var(--bg); }
+  .viewport canvas { display: block; }
+  .hint {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    color: var(--muted); font-size: 11px; background: rgba(23,26,33,.85);
+    padding: 6px 14px; border-radius: 20px; border: 1px solid var(--line);
+    pointer-events: none; white-space: nowrap;
+  }
+  .badge {
+    position: absolute; top: 14px; right: 14px; background: rgba(23,26,33,.9);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px;
+    font-size: 12px; color: var(--text); pointer-events: none;
+  }
+  .empty-viewport {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px; color: var(--muted);
+    font-size: 13px; pointer-events: none; text-align: center; line-height: 1.6;
+  }
+  .empty-viewport .big { font-size: 34px; opacity: .4; }
+  .scrub {
+    width: 100%; -webkit-appearance: none; appearance: none;
+    height: 4px; border-radius: 2px; background: var(--line); outline: none;
+  }
+  .scrub::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 2px solid var(--bg);
+  }
+  .timeline-label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .stage-name { color: var(--text); font-weight: 500; font-size: 12px; }
+  .status { font-size: 11px; color: var(--warn); }
+  .status.ok { color: var(--ok); }
+  .legend { font-size: 11px; color: var(--muted); line-height: 1.55; }
+  .legend b { color: var(--text); font-weight: 500; }
+  .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: baseline; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div>
+    <h1>Box<em>works</em></h1>
+    <p class="subtitle">Загрузите фото предметов — программа сформирует коробки с ячейками. Порядок слоёв можно менять: что нужно позже — тащите вниз, в конец. Затем — «Сборка».</p>
+  </div>
+
+  <div class="section-title">1 · Предметы</div>
+  <div class="dropzone" id="dropzone">
+    <b>Перетащите фото</b> сюда или кликните.<br>
+    Каждый файл — предмет: размер задаётся в мм.
+  </div>
+  <input type="file" id="fileInput" accept="image/*" multiple hidden>
+
+  <div class="items" id="items"></div>
+
+  <div class="section-title">2 · Коробки</div>
+  <button class="btn btn--primary" id="btnForm">⚙ Сформировать коробки</button>
+  <div class="status" id="formStatus"></div>
+  <div class="items" id="boxes"></div>
+
+  <div class="section-title">3 · Сборка</div>
+  <button class="btn btn--primary" id="btnAssemble" disabled>▶ Сборка</button>
+  <div class="btn-row" id="assembleControls" style="display:none">
+    <button class="btn btn--ghost" id="btnPlay">⏸ Пауза</button>
+    <button class="btn btn--ghost" id="btnReset">↩ Разбор</button>
+  </div>
+  <input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" style="display:none">
+  <div class="timeline-label" id="timelineLabel" style="display:none">
+    <span class="stage-name" id="stageName">—</span>
+    <span id="progress"></span>
+  </div>
+
+  <div class="legend">
+    <span class="sw" style="background:#565d6d"></span><b>серый</b> — корпус и ячейки ·
+    <span class="sw" style="background:#d9a066"></span><b>жёлтый</b> — крышка (последний слой) ·
+    <span class="sw" style="background:#cc785c"></span><b>акцент</b> — ваши предметы
+  </div>
+</aside>
+
+<main class="viewport" id="viewport">
+  <div class="empty-viewport" id="emptyView">
+    <div class="big">▢</div>
+    Загрузите фото предметов и нажмите «Сформировать коробки» —<br>
+    затем «Сборка» покажет их уложенными по ячейкам.
+  </div>
+  <div class="hint" style="display:none">ЛКМ — вращение · колесо — зум · ПКМ — панорама</div>
+  <div class="badge" style="display:none"></div>
+</main>
+
+<script>
+// ===========================================================================
+// Модель данных
+// ===========================================================================
+
+const items = [];   // { id, name, img, w, d, h } — размеры в мм
+const boxes = [];   // сформированные коробки
+
+let nextId = 1;
+let activeBoxIndex = -1;
+
+const SHELL = 0x565d6d;
+const CELL  = 0x6b7285;
+const LID   = 0xd9a066;
+const ACCENT= 0xcc785c;
+
+// Толщины и зазоры — как в 3mf-референсах: стенки ~3мм, перегородки ~2.5мм,
+// зазор на предмет ~1.5мм с каждой стороны, крышка с юбкой 6мм.
+const WALL = 3, PARTITION = 2.5, GAP = 1.5, LID_H = 4, SKIRT = 6, FLOOR_H = 3;
+
+// ===========================================================================
+// Загрузка фото
+// ===========================================================================
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('over'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('over'));
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('over');
+  addFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
+
+function addFiles(files) {
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => {
+      // Эвристика размера из пропорций фото: меньшая сторона 25–60мм.
+      const ratio = img.width / img.height;
+      let w, d;
+      if (ratio >= 1) { d = 30; w = Math.round(30 * Math.min(ratio, 3)); }
+      else { w = 30; d = Math.round(30 / Math.min(1 / ratio, 3)); }
+      items.push({
+        id: nextId++,
+        name: f.name.replace(/\.[^.]+$/, ''),
+        img: url,
+        w, d,
+        h: 14,
+      });
+      renderItems();
+    };
+    img.src = url;
+  }
+}
+
+function renderItems() {
+  const root = document.getElementById('items');
+  root.innerHTML = '';
+  for (const it of items) {
+    const el = document.createElement('div');
+    el.className = 'item-card';
+    el.innerHTML = `
+      <img src="${it.img}" alt="">
+      <div class="item-meta">
+        <div class="item-name" title="${it.name}">${it.name}</div>
+        <div class="item-dims">
+          <input type="number" data-id="${it.id}" data-dim="w" value="${it.w}" min="3" max="300">×
+          <input type="number" data-id="${it.id}" data-dim="d" value="${it.d}" min="3" max="300">×
+          <input type="number" data-id="${it.id}" data-dim="h" value="${it.h}" min="2" max="200"> мм
+        </div>
+      </div>
+      <button class="item-del" data-del="${it.id}" title="Удалить">✕</button>`;
+    root.appendChild(el);
+  }
+  root.querySelectorAll('input').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const it = items.find((i) => i.id === +inp.dataset.id);
+      if (!it) return;
+      const v = Math.max(+inp.min, Math.min(+inp.max, +inp.value || 10));
+      it[inp.dataset.dim] = v;
+      inp.value = v;
+    });
+  });
+  root.querySelectorAll('[data-del]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const idx = items.findIndex((i) => i.id === +b.dataset.del);
+      if (idx >= 0) items.splice(idx, 1);
+      renderItems();
+    });
+  });
+}
+
+// ===========================================================================
+// Формирование коробок: упаковка предметов по ячейкам (ШФ — shelf first fit)
+// Алгоритм: сортировка по площади → ряды → коробки до лимита ширины.
+// Каждая коробка: дно + ячейки + крышка-слой. Порядок слоёв редактируется.
+// ===========================================================================
+
+function formBoxes() {
+  if (!items.length) {
+    setFormStatus('Сначала добавьте предметы.', false);
+    return;
+  }
+  boxes.length = 0;
+  activeBoxIndex = -1;
+
+  const MAX_W = 180, MAX_D = 140;   // габариты коробки, мм
+  const sorted = [...items].sort((a, b) => b.w * b.d - a.w * a.d);
+
+  let placed = [];
+  function flush() {
+    if (!placed.length) return;
+    boxes.push(makeBox(placed));
+    placed = [];
+  }
+
+  for (const it of sorted) {
+    if (it.w > MAX_W - 2 * WALL - 2 * GAP || it.d > MAX_D - 2 * WALL - 2 * GAP) {
+      setFormStatus(`«${it.name}» больше лимита коробки (${MAX_W}×${MAX_D}) — уменьшите размер.`, false);
+      continue;
+    }
+    // Проба: влезает ли в текущую коробку как ещё одна ячейка (next fit по ширине ряда)
+    const trial = [...placed, it];
+    const layout = packRows(trial, MAX_W - 2 * WALL, MAX_D - 2 * WALL);
+    if (layout) {
+      placed = trial;
+    } else {
+      flush();
+      placed = [it];
+    }
+  }
+  flush();
+
+  if (!boxes.length) {
+    setFormStatus('Не удалось разместить предметы.', false);
+    return;
+  }
+  setFormStatus(`Сформировано коробок: ${boxes.length}. Порядок слоёв можно менять.`, true);
+  renderBoxes();
+  btnAssemble.disabled = false;
+  buildScene();
+}
+
+// Упаковка простыми рядами: предметы в ряд по ширине, ряды по глубине.
+// Возвращает layout {rows:[{d, cells:[{x,w,item}]}], totalD} либо null.
+function packRows(list, availW, availD) {
+  const rows = [];
+  let y = 0;
+  for (const it of list) {
+    const cw = it.w + 2 * GAP, cd = it.d + 2 * GAP;
+    let row = rows[rows.length - 1];
+    const rowW = row ? row.cells.reduce((s, c) => s + c.w + PARTITION, 0) - PARTITION : 0;
+    if (!row || rowW + PARTITION + cw > availW) {
+      if (rows.length && y + cd > availD) return null;
+      row = { d: 0, cells: [] };
+      rows.push(row);
+    }
+    // высота ряда = максимальная высота предмета в нём
+    row.cells.push({ w: cw, item: it });
+    row.d = Math.max(row.d, cd);
+    y = rows.reduce((s, r) => s + r.d + PARTITION, -PARTITION);
+    if (y > availD) return null;
+  }
+  // Раскладка X внутри каждого ряда
+  let x = 0;
+  for (const row of rows) {
+    let cx = 0;
+    for (const cell of row.cells) {
+      cell.x = cx;
+      cx += cell.w + PARTITION;
+    }
+  }
+  return { rows };
+}
+
+function makeBox(list) {
+  const layout = packRows(list, 180 - 2 * WALL, 140 - 2 * WALL);
+  const innerW = layout.rows.reduce((m, r) => Math.max(m, r.cells.reduce((s, c) => s + c.w + PARTITION, 0) - PARTITION), 0);
+  const innerD = layout.rows.reduce((s, r) => s + r.d + PARTITION, -PARTITION);
+  const maxH = Math.max(...list.map((i) => i.h));
+  const W = innerW + 2 * WALL, D = innerD + 2 * WALL, H = FLOOR_H + maxH + LID_H;
+  return {
+    id: nextId++,
+    items: list.slice(),
+    layout,
+    W, D, H,
+    // Слои сборки — редактируемый порядок. Крышка по умолчанию в конце.
+    layers: [
+      { kind: 'floor',  n: 'дно' },
+      { kind: 'cells',  n: 'ячейки' },
+      { kind: 'items',  n: 'предметы', items: list.slice() },
+      { kind: 'lid',    n: 'крышка' },
+    ],
+  };
+}
+
+function setFormStatus(text, ok) {
+  const el = document.getElementById('formStatus');
+  el.textContent = text;
+  el.className = 'status' + (ok ? ' ok' : '');
+}
+
+// ===========================================================================
+// UI: список коробок и редактор слоёв (drag&drop)
+// ===========================================================================
+
+const boxesRoot = document.getElementById('boxes');
+
+function renderBoxes() {
+  boxesRoot.innerHTML = '';
+  boxes.forEach((box, bi) => {
+    const el = document.createElement('div');
+    el.className = 'box-card';
+    el.innerHTML = `
+      <h3>Коробка ${bi + 1} <span class="dims">${Math.round(box.W)}×${Math.round(box.D)}×${Math.round(box.H)} мм · ${box.items.length} предм.</span></h3>
+      <div class="layers" data-box="${bi}"></div>`;
+    const layersRoot = el.querySelector('.layers');
+    box.layers.forEach((layer, li) => {
+      const row = document.createElement('div');
+      row.className = 'layer-row';
+      row.draggable = true;
+      const icon = layer.kind === 'lid' ? '▨' : layer.kind === 'items' ? '◫' : layer.kind === 'cells' ? '⊞' : '▬';
+      row.innerHTML = `
+        <span class="grip">⋮⋮</span>
+        <span class="layer-icon">${icon}</span>
+        <span class="layer-name">${layer.n}</span>
+        <span class="layer-count">${layer.kind === 'items' ? layer.items.length + ' шт' : ''}</span>
+        <button class="btn-mini" data-end="${li}" title="Переместить в конец">↓кон</button>`;
+      layersRoot.appendChild(row);
+
+      row.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/plain', JSON.stringify({ box: bi, layer: li }));
+        row.classList.add('dragging');
+      });
+      row.addEventListener('dragend', () => row.classList.remove('dragging'));
+      row.addEventListener('dragover', (e) => e.preventDefault());
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const data = JSON.parse(e.dataTransfer.getData('text/plain'));
+        if (data.box !== bi) return;
+        const [moved] = box.layers.splice(data.layer, 1);
+        box.layers.splice(li, 0, moved);
+        renderBoxes();
+        buildScene();
+      });
+      layersRoot.querySelectorAll(`[data-end="${li}"]`).forEach((b) => {
+        b.addEventListener('click', () => {
+          const [moved] = box.layers.splice(li, 1);
+          box.layers.push(moved); // в конец — «что нужно в конце»
+          renderBoxes();
+          buildScene();
+        });
+      });
+    });
+    boxesRoot.appendChild(el);
+  });
+}
+
+// ===========================================================================
+// 3D: сцена, формирование мешей по слоям, анимация сборки
+// ===========================================================================
+
+const viewport = document.getElementById('viewport');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101216);
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 4000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewport.appendChild(renderer.domElement);
+
+function resize() {
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+window.addEventListener('resize', () => { resize(); if (zoomMode !== 'free') fitView(); });
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+const key = new THREE.DirectionalLight(0xfff4e5, 1.0);
+key.position.set(80, 140, 100);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0x9db4ff, 0.3);
+fill.position.set(-100, 60, -80);
+scene.add(fill);
+
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(1200, 64),
+  new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: .95 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(1600, 40, 0x2a2f3b, 0x1d212b);
+grid.position.y = 0.05;
+scene.add(grid);
+
+// Орбита
+const orbit = {
+  theta: 0.7, phi: 0.95, radius: 500,
+  target: new THREE.Vector3(0, 20, 0),
+  dragging: false, panning: false, lastX: 0, lastY: 0,
+};
+let zoomMode = 'free';
+
+function applyCamera() {
+  const t = orbit.target;
+  camera.position.set(
+    t.x + orbit.radius * Math.sin(orbit.phi) * Math.sin(orbit.theta),
+    t.y + orbit.radius * Math.cos(orbit.phi),
+    t.z + orbit.radius * Math.sin(orbit.phi) * Math.cos(orbit.theta)
+  );
+  camera.lookAt(t.x, t.y, t.z);
+}
+function fitView() {
+  const halfW = boxes.length ? (boxes.length - 1) * 0.5 * 260 + 180 : 200;
+  const aspect = Math.max(0.2, viewport.clientWidth / viewport.clientHeight);
+  const vFov = THREE.MathUtils.degToRad(camera.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+  orbit.radius = Math.min(2200, Math.max(80, halfW / Math.tan(hFov / 2)));
+  orbit.target.set(0, 25, 0);
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  orbit.lastX = e.clientX; orbit.lastY = e.clientY;
+  if (e.button === 2) orbit.panning = true; else orbit.dragging = true;
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (orbit.dragging) {
+    orbit.theta -= (e.clientX - orbit.lastX) * 0.006;
+    orbit.phi = Math.max(0.15, Math.min(1.5, orbit.phi - (e.clientY - orbit.lastY) * 0.005));
+  } else if (orbit.panning) {
+    const scale = orbit.radius * 0.0016;
+    const dx = -(e.clientX - orbit.lastX) * scale;
+    const dz = -(e.clientY - orbit.lastY) * scale;
+    const cos = Math.cos(orbit.theta), sin = Math.sin(orbit.theta);
+    orbit.target.x += dx * cos - dz * sin;
+    orbit.target.z += dx * sin + dz * cos;
+  }
+  orbit.lastX = e.clientX; orbit.lastY = e.clientY;
+});
+renderer.domElement.addEventListener('pointerup', () => { orbit.dragging = orbit.panning = false; });
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  zoomMode = 'free';
+  orbit.radius = Math.max(60, Math.min(2600, orbit.radius * (e.deltaY > 0 ? 1.09 : 0.92)));
+}, { passive: false });
+
+// --- Меши ------------------------------------------------------------------
+
+function boxMesh(w, h, d, color, opts = {}) {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, roughness: .55, metalness: .15, ...opts })
+  );
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+// Дно с бортиками по периметру (стенки коробки)
+function buildFloorLayer(box) {
+  const g = new THREE.Group();
+  const base = boxMesh(box.W, FLOOR_H, box.D, SHELL);
+  base.position.y = FLOOR_H / 2;
+  g.add(base);
+  // стенки
+  const wallH = box.H - FLOOR_H - LID_H;
+  const mkWall = (w, d, x, z) => {
+    const m = boxMesh(w, wallH, d, SHELL);
+    m.position.set(x, FLOOR_H + wallH / 2, z);
+    g.add(m);
+  };
+  mkWall(box.W, WALL, 0, -(box.D - WALL) / 2);
+  mkWall(box.W, WALL, 0, (box.D - WALL) / 2);
+  mkWall(WALL, box.D, -(box.W - WALL) / 2, 0);
+  mkWall(WALL, box.D, (box.W - WALL) / 2, 0);
+  return g;
+}
+
+// Гравировка: canvas-текстура с выемкой (вдавленный текст) на однотонной грани.
+// Используется на гранях внутренних перегородок, лицом к ячейке предмета.
+const engraveCache = new Map();
+function engraveMaterial(baseColor, text, rot) {
+  const key = baseColor + '|' + text + '|' + (rot ? 'r' : 'n');
+  if (engraveCache.has(key)) return engraveCache.get(key);
+
+  const cw = 512, chh = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cw; cv.height = chh;
+  const ctx = cv.getContext('2d');
+
+  const hex = '#' + baseColor.toString(16).padStart(6, '0');
+  ctx.fillStyle = hex;
+  ctx.fillRect(0, 0, cw, chh);
+
+  // вдавленный текст: тёмная тень сверху-слева, светлая снизу-справа
+  ctx.font = '600 64px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cx0 = cw / 2, cy0 = chh / 2;
+  const fit = (size) => {
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    return ctx.measureText(text).width < cw - 48;
+  };
+  let fs = 64;
+  while (fs > 18 && !fit(fs)) fs -= 4;
+  ctx.font = `600 ${fs}px system-ui, sans-serif`;
+
+  ctx.save();
+  if (rot) {
+    ctx.translate(cx0, cy0);
+    ctx.rotate(-Math.PI / 2);
+    ctx.translate(-cy0, -cx0);
+  }
+  // точка гравировки в центре канвы (после поворота координаты сдвинуты)
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillText(text, cw / 2 + 1.5, rot ? cy0 - 1.5 : cy0 + 1.5);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillText(text, cw / 2 - 1.5, rot ? cy0 + 1.5 : cy0 - 1.5);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillText(text, cw / 2, cy0);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex,
+    roughness: .7,
+    metalness: .1,
+  });
+  engraveCache.set(key, mat);
+  return mat;
+}
+
+// Внутренние перегородки по layout рядов
+function buildCellsLayer(box) {
+  const g = new THREE.Group();
+  const innerW = box.W - 2 * WALL, innerD = box.D - 2 * WALL;
+  let y = 0;
+  const wallH = box.H - FLOOR_H - LID_H;
+  const partH = wallH - 6; // перегородки чуть ниже стенок — как в референсах
+  for (const row of box.layout.rows) {
+    // продольная перегородка между рядами
+    if (y > 0) {
+      const m = boxMesh(innerW, partH, PARTITION, CELL);
+      m.position.set(0, FLOOR_H + partH / 2, -innerD / 2 + y - PARTITION / 2);
+      g.add(m);
+    }
+    // поперечные перегородки между ячейками ряда + гравировка имён
+    let cx = 0;
+    for (let ci = 0; ci < row.cells.length; ci++) {
+      const cell = row.cells[ci];
+      if (ci > 0) {
+        const m = boxMesh(PARTITION, partH, row.d, CELL);
+        m.position.set(-innerW / 2 + cx - PARTITION / 2, FLOOR_H + partH / 2, -innerD / 2 + y + row.d / 2 - PARTITION / 2);
+        g.add(m);
+        // Гравировка на боковой грани перегородки, лицом к предыдущей ячейке
+        const leftCell = row.cells[ci - 1];
+        if (leftCell) {
+          const prevCx = cx - (leftCell.w + PARTITION);
+          const faceCenterX = -innerW / 2 + prevCx + leftCell.w + PARTITION / 2;
+          const panel = new THREE.Mesh(
+            new THREE.PlaneGeometry(row.d * 0.82, partH * 0.5),
+            engraveMaterial(CELL, leftCell.item.name, true)
+          );
+          panel.position.set(faceCenterX, FLOOR_H + partH * 0.62, -innerD / 2 + y + row.d / 2 - PARTITION / 2);
+          panel.rotation.y = -Math.PI / 2; // лицом в −X сторону к ячейке слева
+          g.add(panel);
+        }
+      }
+      // последняя ячейка ряда: гравировка на внешней стенке не нужна — там стенка коробки
+      cx += cell.w + PARTITION;
+    }
+    y += row.d + PARTITION;
+  }
+  return g;
+}
+
+// Предметы: фото на плашке + объём
+function buildItemsLayer(box) {
+  const g = new THREE.Group();
+  const innerW = box.W - 2 * WALL, innerD = box.D - 2 * WALL;
+  const wallH = box.H - FLOOR_H - LID_H;
+  let y = 0;
+  for (const row of box.layout.rows) {
+    let cx = 0;
+    for (const cell of row.cells) {
+      const it = cell.item;
+      const iw = innerW / 2, centerCellX = -innerW / 2 + cx + cell.w / 2;
+      const centerCellZ = -innerD / 2 + y + row.d / 2;
+      // плашка с фото (билборд на верхней грани предмета)
+      const tile = new THREE.Mesh(
+        new THREE.BoxGeometry(it.w, it.h, it.d),
+        new THREE.MeshStandardMaterial({ color: ACCENT, roughness: .5, metalness: .1 })
+      );
+      tile.castShadow = tile.receiveShadow = true;
+      tile.position.set(centerCellX, FLOOR_H + it.h / 2 + 0.5, centerCellZ);
+      g.add(tile);
+      // фото сверху
+      const tex = new THREE.TextureLoader().load(it.img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const photo = new THREE.Mesh(
+        new THREE.PlaneGeometry(it.w * 0.92, it.d * 0.92),
+        new THREE.MeshBasicMaterial({ map: tex })
+      );
+      photo.rotation.x = -Math.PI / 2;
+      photo.position.set(centerCellX, FLOOR_H + it.h + 1.1, centerCellZ);
+      g.add(photo);
+      cx += cell.w + PARTITION;
+    }
+    y += row.d + PARTITION;
+  }
+  return g;
+}
+
+// Крышка с юбкой
+function buildLidLayer(box) {
+  const g = new THREE.Group();
+  const plate = boxMesh(box.W + 2, LID_H, box.D + 2, LID);
+  plate.position.y = box.H - LID_H / 2;
+  g.add(plate);
+  const skirt = boxMesh((box.W + 2) * 0.96, SKIRT, (box.D + 2) * 0.96, LID);
+  skirt.position.y = box.H - LID_H - SKIRT / 2;
+  g.add(skirt);
+  return g;
+}
+
+// --- Сцена сборки ------------------------------------------------------------
+
+let sceneRoot = null;
+let animBoxes = []; // { box, layers: [{kind, group, start, end}] }
+
+function buildScene() {
+  if (sceneRoot) { scene.remove(sceneRoot); }
+  sceneRoot = new THREE.Group();
+  scene.add(sceneRoot);
+  animBoxes = [];
+  const PITCH = 260;
+  boxes.forEach((box, bi) => {
+    const root = new THREE.Group();
+    root.position.x = (bi - (boxes.length - 1) / 2) * PITCH;
+    sceneRoot.add(root);
+
+    const layerGroups = {
+      floor: buildFloorLayer(box),
+      cells: buildCellsLayer(box),
+      items: buildItemsLayer(box),
+      lid:   buildLidLayer(box),
+    };
+
+    // позиции: собрано = (0,0,0); разобрано — разлёт по Y с перекрытием ряда
+    const spread = (i) => (i - (box.layers.length - 1) / 2) * 46;
+    const layers = box.layers.map((layer, li) => {
+      const g = layerGroups[layer.kind];
+      root.add(g);
+      const explodedY = 120 + spread(li);
+      const explodedZ = ((li % 3) - 1) * 14;
+      return {
+        layer, group: g,
+        finalY: 0, explodedY, explodedZ,
+        start: li / box.layers.length,
+        end: (li + 1) / box.layers.length,
+        isLid: layer.kind === 'lid',
+      };
+    });
+    animBoxes.push({ box, root, layers, progress: 0 });
+  });
+  document.getElementById('emptyView').style.display = 'none';
+  viewport.querySelector('.hint').style.display = '';
+  viewport.querySelector('.badge').style.display = '';
+  resize();
+  zoomMode = 'fit';
+  fitView();
+  applyCamera();
+  applyAllProgress(0);
+  updateBadge();
+}
+
+function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+function easeOutBack(t) { const c = 1.5; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
+
+function applyLayerProgress(L, p) {
+  const local = Math.max(0, Math.min(1, (p - L.start) / (L.end - L.start)));
+  const e = L.isLid ? easeOutBack(ease(local)) : ease(local);
+  L.group.position.set(0, L.explodedY * (1 - e), L.explodedZ * (1 - e));
+  L.group.visible = true;
+  return local;
+}
+
+function applyAllProgress(p) {
+  for (const ab of animBoxes) {
+    ab.progress = p;
+    let current = null;
+    for (const L of ab.layers) {
+      const local = applyLayerProgress(L, p);
+      if (p >= L.start && p < L.end) current = L;
+    }
+    ab.current = current;
+  }
+}
+
+// --- UI сборки ----------------------------------------------------------------
+
+const btnForm = document.getElementById('btnForm');
+const btnAssemble = document.getElementById('btnAssemble');
+const btnPlay = document.getElementById('btnPlay');
+const btnReset = document.getElementById('btnReset');
+const scrub = document.getElementById('scrub');
+const stageName = document.getElementById('stageName');
+const progressEl = document.getElementById('progress');
+const badge = viewport.querySelector('.badge');
+
+btnForm.addEventListener('click', formBoxes);
+
+let playing = false;
+btnAssemble.addEventListener('click', () => {
+  document.getElementById('assembleControls').style.display = '';
+  scrub.style.display = '';
+  document.getElementById('timelineLabel').style.display = '';
+  playing = true;
+  btnPlay.textContent = '⏸ Пауза';
+  applyAllProgress(0);
+});
+btnPlay.addEventListener('click', () => {
+  playing = !playing;
+  btnPlay.textContent = playing ? '⏸ Пауза' : '▶ Играть';
+});
+btnReset.addEventListener('click', () => {
+  playing = false;
+  btnPlay.textContent = '▶ Играть';
+  applyAllProgress(0);
+  scrub.value = 0;
+  updateBadge();
+});
+scrub.addEventListener('input', () => {
+  playing = false;
+  btnPlay.textContent = '▶ Играть';
+  applyAllProgress(scrub.value / 1000);
+  updateBadge();
+});
+
+function updateBadge() {
+  const active = animBoxes[0];
+  if (!active) { badge.textContent = '—'; return; }
+  const ab = animBoxes.find((b) => b.progress >= 0.999);
+  const done = ab ? 'коробки собраны' : 'сборка…';
+  badge.innerHTML = `${boxes.length} короб. · ${items.length} предм. · ${done}`;
+}
+
+// Цикл
+const clock = new THREE.Clock();
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing) {
+    const p = Math.min(1, (animBoxes[0]?.progress ?? 0) + dt * 0.22);
+    applyAllProgress(p);
+    scrub.value = Math.round(p * 1000);
+    const ab = animBoxes[0];
+    const cur = ab?.current;
+    stageName.textContent = cur ? cur.layer.n : (p >= 1 ? 'готово' : '—');
+    progressEl.textContent = `${animBoxes.filter((b) => b.progress >= 0.999).length}/${boxes.length} собрано`;
+    updateBadge();
+    if (p >= 1) { playing = false; btnPlay.textContent = '▶ Играть'; }
+  }
+  applyCamera();
+  renderer.render(scene, camera);
+}
+
+resize();
+fitView();
+applyCamera();
+tick();
+</script>
+</body>
+</html>

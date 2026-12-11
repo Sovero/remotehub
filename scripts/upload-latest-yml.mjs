@@ -9,11 +9,17 @@
  *  - Если релиз для текущей версии существует — загружает/обновляет latest.yml.
  *  - Если релиза нет — пропускает (релиз будет создан позже вручную или через CI).
  *  - Если latest.yml нет в release/ — пропускает с предупреждением.
+ *  - После загрузки обязательно прогоняет проверку раздачи
+ *    (scripts/verify-update-feed.mjs) и падает, если она нездорова: локальный
+ *    latest.yml от electron-builder ссылается на имя ассета с дефисами, а
+ *    GitHub нормализует пробелы в точки — такой рассинхрон молча ломает
+ *    автообновление (docs/release-playbook.md §4).
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import { auditFeed, parseLatestYml, verifyFeed } from './verify-update-feed.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
@@ -21,41 +27,30 @@ const version = pkg.version;
 const tag = `v${version}`;
 const latestYml = resolve(root, 'release', 'latest.yml');
 
-/**
- * Грязное дерево — повод сказать вслух: файл, который сейчас уйдёт в релиз,
- * собран не из коммита тега, и автообновление поедет к пользователям с кодом,
- * которого нет ни в одном теге. В CI дерево грязное штатно (workflow переписывает
- * версию в package.json), поэтому там только строка в лог.
- */
+// Грязное дерево: latest.yml описывает сборку не из коммита тега, и
+// автообновление получит код, которого нет ни в одном теге. В CI так и должно
+// быть (workflow правит версию в package.json) — там это просто строка в лог.
 function warnIfTreeDirty() {
-  let dirty = '';
+  let dirty;
   try {
-    // Только хвостовой перевод строки: trim() съел бы ведущий пробел статуса
-    // первой строки (" M file") и сдвинул бы имена файлов на символ.
-    dirty = execSync('git status --porcelain', { cwd: root, encoding: 'utf8' }).replace(/\s+$/, '');
+    // replace, а не trim(): trim() съел бы ведущий пробел статуса первой
+    // строки (" M file") и сдвинул бы имена файлов на символ.
+    dirty = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).replace(/\s+$/, '');
   } catch {
     return; // не git-репозиторий — предупреждать не о чем
   }
   if (!dirty) return;
 
-  const files = dirty.split(/\r?\n/).map((line) => line.slice(3).trim());
+  const files = dirty.split(/\r?\n/).map((line) => line.slice(3));
   if (process.env.CI) {
-    console.log(`upload-latest-yml: дерево изменено (${files.length} файлов) — в CI это ожидаемо`);
+    console.log(`upload-latest-yml: дерево изменено (${files.length}) — в CI это ожидаемо`);
     return;
   }
-  console.warn(`upload-latest-yml: ВНИМАНИЕ — рабочее дерево изменено (${files.length}):`);
-  for (const file of files.slice(0, 10)) console.warn(`  - ${file}`);
-  if (files.length > 10) console.warn(`  … и ещё ${files.length - 10}`);
-  console.warn(
-    'upload-latest-yml: latest.yml описывает сборку не из коммита тега — автообновление получит незакоммиченный код'
-  );
+  console.warn(`upload-latest-yml: ВНИМАНИЕ — дерево изменено (${files.length}), latest.yml собран не из коммита тега:`);
+  for (const file of files.slice(0, 5)) console.warn(`  - ${file}`);
+  if (files.length > 5) console.warn(`  … и ещё ${files.length - 5}`);
 }
 warnIfTreeDirty();
-
-if (process.env.RH_UPLOAD_DRY_RUN) {
-  console.log('upload-latest-yml: RH_UPLOAD_DRY_RUN — ничего не загружаю');
-  process.exit(0);
-}
 
 if (!existsSync(latestYml)) {
   console.log(`upload-latest-yml: release/latest.yml не найден — пропускаем`);
@@ -73,6 +68,31 @@ try {
   process.exit(0);
 }
 
+// Предполётная сверка (до загрузки): локальный latest.yml от electron-builder
+// ссылается на имя ассета с дефисами, а GitHub нормализует пробелы в точки —
+// залить такой файл значит молча сломать автообновление. Сверяем его с
+// фактическими ассетами релиза и, если рассинхрон есть, ничего не заливаем.
+const repoName = execSync('gh repo view --json nameWithOwner --jq .nameWithOwner', {
+  cwd: root,
+  encoding: 'utf8'
+}).trim();
+const releaseJson = JSON.parse(
+  execSync(`gh api repos/${repoName}/releases/tags/${tag}`, { cwd: root, encoding: 'utf8' })
+);
+const preflight = auditFeed({
+  tag,
+  release: releaseJson,
+  yml: parseLatestYml(readFileSync(latestYml, 'utf8')),
+  expect: null
+});
+if (preflight.length > 0) {
+  console.error(`upload-latest-yml: локальный latest.yml не соответствует релизу ${tag} — загрузка отменена:`);
+  for (const problem of preflight) console.error(`  - ${problem}`);
+  console.error(`  ассеты релиза: ${(releaseJson.assets ?? []).map((a) => a.name).join(', ') || 'нет'}`);
+  process.exit(1);
+}
+console.log(`upload-latest-yml: предполётная сверка с релизом пройдена`);
+
 // Загружаем latest.yml (--clobber перезаписывает если уже есть)
 try {
   execSync(`gh release upload "${tag}" "${latestYml}" --clobber`, {
@@ -82,5 +102,15 @@ try {
   console.log(`upload-latest-yml: latest.yml загружен в ${tag}`);
 } catch (err) {
   console.error(`upload-latest-yml: ошибка загрузки — ${err.message}`);
+  process.exit(1);
+}
+
+// Обязательная проверка раздачи обязательным шагом релиза: сверяем не файл на
+// диске, а то, что реально лежит в релизе (version, имя ассета, size, sha512,
+// видимость через /releases/latest и доступность exe).
+try {
+  await verifyFeed({ tag, log: (msg) => console.log(`upload-latest-yml:${msg}`) });
+} catch (err) {
+  console.error(`upload-latest-yml: раздача ${tag} не прошла проверку — ${err?.message ?? err}`);
   process.exit(1);
 }

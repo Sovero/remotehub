@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   clipboardDecision,
   clipboardPreview,
-  enqueueClipboardRequest,
+  offerClipboardRequest,
   formatBytes,
   utf8Length,
   dispatchRemoteCopy
@@ -114,32 +114,84 @@ describe('dispatchRemoteCopy: остальные политики', () => {
   });
 });
 
-describe('enqueueClipboardRequest', () => {
+describe('offerClipboardRequest: очередь подтверждений', () => {
   const make = (text: string, source = 'SSH · web-01') => ({
     text,
     bytes: utf8Length(text),
     preview: text,
     source
   });
+  const empty = { queue: [] as ReturnType<typeof make>[], recent: {} as Record<string, number[]> };
 
   it('ставит новый запрос в конец, не теряя предыдущий', () => {
     const first = make('первый');
-    const queue = enqueueClipboardRequest(enqueueClipboardRequest([], first), make('второй'));
+    const afterFirst = offerClipboardRequest(empty, first, 0);
+    const afterSecond = offerClipboardRequest(afterFirst.state, make('второй'), 1);
 
-    expect(queue.map((r) => r.text)).toEqual(['первый', 'второй']);
-    expect(queue[0]).toBe(first);
+    expect(afterSecond.state.queue.map((r) => r.text)).toEqual(['первый', 'второй']);
+    expect(afterSecond.state.queue[0]).toBe(first);
+    expect(afterSecond.dropped).toBe(0);
   });
 
   it('повтор того же текста из того же источника подряд не дублирует', () => {
-    const queue = [make('текст')];
+    const state = offerClipboardRequest(empty, make('текст'), 0).state;
 
-    expect(enqueueClipboardRequest(queue, make('текст'))).toBe(queue);
+    const again = offerClipboardRequest(state, make('текст'), 1);
+
+    expect(again.state).toBe(state);
+    expect(again.dropped).toBe(0);
   });
 
   it('тот же текст из другого места — отдельный запрос', () => {
-    const queue = enqueueClipboardRequest([make('текст')], make('текст', 'RDP · 10.0.0.5'));
+    const state = offerClipboardRequest(empty, make('текст'), 0).state;
 
-    expect(queue).toHaveLength(2);
+    expect(offerClipboardRequest(state, make('текст', 'RDP · 10.0.0.5'), 1).state.queue).toHaveLength(2);
+  });
+
+  it('сверх потолка отбрасывает самый старый запрос и говорит сколько', () => {
+    let state = empty;
+    for (const text of ['a', 'b', 'c']) state = offerClipboardRequest(state, make(text), 0, { limit: 3 }).state;
+
+    const overflow = offerClipboardRequest(state, make('d'), 0, { limit: 3 });
+
+    expect(overflow.dropped).toBe(1);
+    expect(overflow.state.queue.map((r) => r.text)).toEqual(['b', 'c', 'd']);
+  });
+
+  it('сверх лимита частоты отбрасывает событие, не трогая очередь', () => {
+    let state = empty;
+    for (const text of ['a', 'b']) state = offerClipboardRequest(state, make(text), 0, { rateMax: 2 }).state;
+
+    const third = offerClipboardRequest(state, make('c'), 500, { rateMax: 2 });
+
+    expect(third.dropped).toBe(1);
+    expect(third.state.queue).toBe(state.queue);
+  });
+
+  it('окно лимита скользит: после паузы источник снова принимается', () => {
+    let state = empty;
+    for (const text of ['a', 'b']) state = offerClipboardRequest(state, make(text), 0, { rateMax: 2 }).state;
+
+    const later = offerClipboardRequest(state, make('c'), 10_000, { rateMax: 2 });
+
+    expect(later.dropped).toBe(0);
+    expect(later.state.queue.map((r) => r.text)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('лимит частоты считается отдельно для каждого источника', () => {
+    let state = offerClipboardRequest(empty, make('a'), 0, { rateMax: 1 }).state;
+
+    const other = offerClipboardRequest(state, make('b', 'VNC · live'), 10, { rateMax: 1 });
+
+    expect(other.dropped).toBe(0);
+    expect(other.state.queue).toHaveLength(2);
+  });
+
+  it('повтор не расходует лимит частоты', () => {
+    const state = offerClipboardRequest(empty, make('текст'), 0, { rateMax: 1 }).state;
+
+    // Повтор того же текста при исчерпанном лимите — не потеря, а дедупликация.
+    expect(offerClipboardRequest(state, make('текст'), 10, { rateMax: 1 }).dropped).toBe(0);
   });
 });
 

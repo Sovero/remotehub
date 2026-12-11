@@ -22,10 +22,37 @@ git tag vX.Y.Z && git push origin vX.Y.Z
   ├─ npm run build
   ├─ npx electron-builder --win --x64 --publish never
   ├─ генерация release/latest.yml (sha512 base64, нормализованное имя ассета)
-  └─ softprops/action-gh-release → создаёт DRAFT-релиз (canary-ворота,
-      docs/canary-process.md): exe + latest.yml на месте, но апдейтер
-      черновики не видит — раздача начнётся только после публикации
+  ├─ softprops/action-gh-release → создаёт DRAFT-релиз (canary-ворота,
+  │   docs/canary-process.md): exe + latest.yml на месте, но апдейтер
+  │   черновики не видит — раздача начнётся только после публикации
+  └─ verify-update-feed --expect draft --deep    # ОБЯЗАТЕЛЬНЫЙ шаг: ассеты,
+      version/size/имя ассета в latest.yml, sha512 скачанного exe и то,
+      что черновик не виден через /releases/latest
 ```
+
+### Обязательная проверка раздачи (введена после v0.1.37)
+
+`scripts/verify-update-feed.mjs` (`npm run verify:feed`) сверяет не рабочее
+дерево, а то, что реально получит установленное приложение:
+
+- **стадия `draft` (до публикации)** — ассеты ровно «exe + latest.yml»,
+  `version` совпадает с тегом, `url`/`path` указывают на фактическое имя
+  ассета (ловушка с точками вместо пробелов), `size` совпадает с размером
+  ассета, `sha512` — валидный base64-дайджест и совпадает с дайджестом
+  **скачанного** exe (`--deep`), и черновик **не** виден через
+  `/releases/latest` (иначе canary-ворота сломаны);
+- **стадия `published` (после публикации)** — `/repos/{owner}/{repo}/releases/latest`
+  отдаёт именно этот тег (ровно этот эндпоинт опрашивает electron-updater),
+  `latest.yml` и exe скачиваются анонимно, а размер отданного exe совпадает с
+  `latest.yml`.
+
+Где запускается: в CI при создании черновика (`.github/workflows/release.yml`,
+`--deep`), в `scripts/canary-publish.mjs` — до публикации (draft + sha512) и
+сразу после неё (published), после `scripts/upload-latest-yml.mjs` (плюс
+предполётная сверка локального latest.yml с ассетами релиза до загрузки), а
+также в `.github/workflows/update-feed.yml` — на событие `release: published`,
+раз в сутки по расписанию и вручную. Провал любой из этих проверок — красный
+статус, а не тихая раздача сломанного обновления.
 
 Локальный путь `npm run dist` (для ручной сборки): `bump-version.mjs` (patch-бамп
 в package.json) → `install-app-deps` → build → electron-builder --win --x64 →
@@ -39,6 +66,14 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 **без** `upload-latest-yml.mjs`. Версия в package.json не меняется (release-gates
 не увидят дрейфа от локальной сборки), latest.yml никуда не заливается, GitHub-релиз
 не трогается — в конце скрипт печатает путь к готовому exe в `release/`.
+
+Установщик из такой сборки проверяется через `npm run e2e:nsis`
+(`scripts/e2e-nsis-install.mjs`): тихая установка старой версии, запуск с
+проверкой версии в интерфейсе, установка новой версии поверх с сохранением
+профиля и тихое удаление без остатков. Нужен терминал администратора (режим
+`/allusers`: Program Files и HKLM), машина без установленного и запущенного
+Remote Hub и две последние сборки в `release/` — по умолчанию берутся два
+новейших инсталлятора оттуда, либо явно `--old`/`--new`.
 
 `upload-latest-yml.mjs` перед загрузкой сверяет дерево (`git status --porcelain`):
 **вне CI** при непустом статусе печатает до пяти изменённых файлов и предупреждение,
@@ -96,10 +131,14 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 4. **Тег.** `git tag vX.Y.Z && git push origin vX.Y.Z`. Именно push тега —
    триггер. Аннотированный (`git tag -a`) тоже сработает.
 5. **Наблюдение.** `gh run watch` (или вкладка Actions). Сборка ~5–10 мин.
+   Последний шаг workflow — обязательная проверка черновика
+   (`verify-update-feed --expect draft --deep`): красный шаг означает, что
+   черновика для дальнейшего конвейера нет — публиковать нечего.
 6. **Canary-проверка.** Релиз создаётся **черновиком** (с 0.1.34): проверьте
    `gh release view vX.Y.Z` — два ассета (`Remote.Hub.Setup.X.Y.Z.exe` и
    `latest.yml`), в latest.yml `version: X.Y.Z` и sha512 совпадает с exe.
-   Или сразу скриптом (read-only, ничего не публикует):
+   Скрипт ниже делает это сам и теперь включает sha512 и проверку того, что
+   черновик невидим апдейтеру (read-only, ничего не публикует):
    `node scripts/canary-publish.mjs --tag vX.Y.Z`.
 7. **Пилоты.** Раздайте exe из draft, соберите чек-лист из
    `docs/canary-process.md`. Пилоты ставят вручную — автообновление в этот
@@ -111,6 +150,11 @@ git tag vX.Y.Z && git push origin vX.Y.Z
    Автосгенерированные notes при желании уже заменены на подготовленные
    (`--notes`); можно править и после публикации
    (`gh release edit vX.Y.Z --notes-file ...`).
+   После публикации скрипт **обязательно** проверяет саму раздачу и падает,
+   если она нездорова: `/releases/latest` должен отдавать vX.Y.Z, latest.yml и
+   exe — скачиваться анонимно. То же делает workflow `update-feed.yml` на
+   событие `release: published` и раз в сутки по расписанию — так поломка
+   раздачи вскрывается без участия человека.
 
 ## 4. Ловушки этого репозитория (все — реальные)
 
@@ -140,6 +184,23 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 - **Нормализация имён ассетов**: GitHub превращает пробелы в точки; latest.yml
   ссылается на `Remote.Hub.Setup.X.Y.Z.exe` (с точками) — скрипт в CI это уже
   учитывает; при ручной заливке не перепутайте имя.
+- **`npm run dist` может затереть latest.yml из CI** (ассеты неизменяемы, а
+  файл — да): локальный latest.yml от electron-builder ссылается на
+  `Remote-Hub-Setup-X.Y.Z.exe` (дефисы) и на размер **локального** exe, тогда
+  как в релизе лежит `Remote.Hub.Setup.X.Y.Z.exe` (точки). Залив такого файла
+  ломает автообновление молча — теперь `upload-latest-yml.mjs` сверяет файл с
+  фактическими ассетами релиза (`auditFeed`) и **отказывается** заливать при
+  рассинхроне, а после загрузки всё равно гоняет `verify-update-feed`.
+- **REST-эндпоинт `releases/tags/<tag>` на черновиках отдаёт 404** (проверено
+  на v0.1.33), хотя релиз существует. Скрипты поэтому ищут релиз через
+  `gh release view <tag> --json …` — он добирается до черновиков по тегу.
+- **У черновика публичные URL ассетов не работают**: его ассеты отдаются по
+  слоту `untagged-…`, то есть проверка «exe скачивается анонимно» имеет смысл
+  только в стадии published — до публикации ассеты качаются через `gh`.
+- **Проверка раздачи обязательна, а не «по желанию»**: релиз, у которого
+  `/releases/latest` не указывает на его тег, не увидит ни один пользователь —
+  без зелёного `npm run verify:feed -- --latest --expect published` релиз
+  считать невыпущенным.
 
 ## 5. Откат (реалистичный для этого продукта)
 
@@ -159,11 +220,13 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 - [ ] typecheck + тесты зелёные
 - [ ] CHANGELOG-секция `[X.Y.Z]` заполнена (ru, Keep-a-Changelog формат)
 - [ ] версия ≥ последнего тега (или смирились с CI-перезаписью)
-- [ ] тег `vX.Y.Z` запушен → CI зелёный
+- [ ] тег `vX.Y.Z` запушен → CI зелёный, включая шаг «Verify draft update feed»
 - [ ] у draft-релиза 2 ассета: exe + latest.yml; `version:` в yml = X.Y.Z
 - [ ] canary-верификация: `node scripts/canary-publish.mjs --tag vX.Y.Z` (read-only)
 - [ ] пилоты прошли чек-лист (docs/canary-process.md), вердикт ОК
 - [ ] публикация: `canary-publish.mjs --tag vX.Y.Z --notes ... --publish`
+- [ ] раздача подтверждена: `npm run verify:feed -- --latest --expect published`
+  (то же автоматически делают `canary-publish.mjs` и `update-feed.yml`)
 - [ ] после публикации: `npm run smoke:rdp:iron` на живом хосте — можно и позже
 - [ ] если релиз неудачный: draft/delete + откат по §5
 

@@ -65,20 +65,73 @@ export interface ClipboardAskRequest {
 }
 
 /**
- * Поставить запрос в очередь подтверждений: новый встаёт в конец, а повтор того
- * же текста из того же источника подряд не дублируется.
- *
- * Очередь, а не одно поле: второй текст из сессии раньше молча затирал первый
- * вопрос, и пользователь терял шанс отказаться от чужого текста.
- * @returns тот же массив, если запрос — повтор: лишней перерисовки не будет.
+ * Сколько подтверждений держим одновременно. Каждое хранит полный текст (до предела
+ * размера), поэтому потолок — это ещё и ограничение памяти: 20 × 100 КБ ≈ 2 МБ
+ * худшего случая.
  */
-export function enqueueClipboardRequest(
-  queue: ClipboardAskRequest[],
-  request: ClipboardAskRequest
-): ClipboardAskRequest[] {
-  const last = queue[queue.length - 1];
-  if (last && last.text === request.text && last.source === request.source) return queue;
-  return [...queue, request];
+export const CLIPBOARD_QUEUE_LIMIT = 20;
+
+/** Не больше стольких подтверждений с одного источника за окно. */
+export const CLIPBOARD_RATE_MAX = 10;
+
+/** Окно лимита частоты: сервер, копирующий в цикле, не должен заваливать диалогами. */
+export const CLIPBOARD_RATE_WINDOW_MS = 10_000;
+
+/** Состояние очереди подтверждений: сами запросы и часы лимита частоты. */
+export interface ClipboardQueueState {
+  queue: ClipboardAskRequest[];
+  /** Моменты принятых запросов по источникам — только для лимита частоты. */
+  recent: Record<string, number[]>;
+}
+
+/** Что стало с очередью после события и сколько запросов пришлось отбросить. */
+export interface ClipboardQueueUpdate {
+  state: ClipboardQueueState;
+  /** Отброшено этим событием: переполнен потолок или превышен лимит частоты. */
+  dropped: number;
+}
+
+/**
+ * Поставить запрос в очередь подтверждений.
+ *
+ * Новый запрос встаёт в конец; повтор того же текста из того же источника подряд
+ * не дублируется и не расходует лимит частоты. Сверх потолка отбрасывается самый
+ * старый запрос — и это возвращается числом `dropped`, чтобы вызывающий сказал об
+ * этом вслух: молча потерять чужой текст нельзя.
+ *
+ * Последствия флуда: сервер может копировать в цикле, поэтому очередь ограничена и
+ * по длине, и по частоте на источник.
+ */
+export function offerClipboardRequest(
+  state: ClipboardQueueState,
+  request: ClipboardAskRequest,
+  now: number,
+  options: { limit?: number; rateMax?: number; windowMs?: number } = {}
+): ClipboardQueueUpdate {
+  const limit = options.limit ?? CLIPBOARD_QUEUE_LIMIT;
+  const rateMax = options.rateMax ?? CLIPBOARD_RATE_MAX;
+  const windowMs = options.windowMs ?? CLIPBOARD_RATE_WINDOW_MS;
+
+  const last = state.queue[state.queue.length - 1];
+  if (last && last.text === request.text && last.source === request.source) return { state, dropped: 0 };
+
+  const recent = (state.recent[request.source] ?? []).filter((t) => now - t < windowMs);
+  if (recent.length >= rateMax) {
+    // Источник сыплет копированиями: диалогов не показываем, событие отброшено.
+    return { state: { ...state, recent: { ...state.recent, [request.source]: recent } }, dropped: 1 };
+  }
+
+  let queue = [...state.queue, request];
+  let dropped = 0;
+  if (queue.length > limit) {
+    dropped = queue.length - limit;
+    queue = queue.slice(dropped);
+  }
+
+  return {
+    state: { queue, recent: { ...state.recent, [request.source]: [...recent, now] } },
+    dropped
+  };
 }
 
 /** Что сделать по решению политики. */

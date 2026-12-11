@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Switchboard — Algorithmic Art</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Lora:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #191919;
+    --muted: #6f6a62;
+    --card: #ffffff;
+    --line: #e8e1d6;
+    --coral: #cc785c;
+    --paper-a: #f6f1e9;
+    --paper-b: #faf7f2;
+    --paper-c: #efe3d6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Poppins', sans-serif;
+    color: var(--ink);
+    background: linear-gradient(135deg, var(--paper-a) 0%, var(--paper-b) 45%, var(--paper-c) 100%);
+    display: flex;
+    overflow: hidden;
+  }
+  .sidebar {
+    width: 330px; flex-shrink: 0; background: var(--card);
+    border-right: 1px solid var(--line); padding: 26px 24px 20px;
+    overflow-y: auto; display: flex; flex-direction: column;
+  }
+  h1 { font-size: 25px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+  h1 em { font-family: 'Lora', serif; font-style: italic; color: var(--coral); font-weight: 500; }
+  .subtitle { font-family: 'Lora', serif; font-style: italic; color: var(--muted); font-size: 13.5px; margin-top: 4px; }
+  .section-title {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--muted); margin: 22px 0 10px;
+  }
+  .seed-box {
+    background: #f5f0e8; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font-size: 15px; font-weight: 500; letter-spacing: 0.04em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .seed-box .mono { font-variant-numeric: tabular-nums; }
+  .seed-row { display: flex; gap: 6px; margin-top: 8px; }
+  .seed-row input[type="number"] {
+    flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 8px; font-family: inherit; font-size: 13px; color: var(--ink); background: #fff;
+  }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 6px; padding: 7px 12px; font-family: inherit; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .btn:hover { background: #f7f2ea; }
+  .btn--primary { background: var(--coral); border-color: var(--coral); color: #fff; }
+  .btn--primary:hover { background: #b96449; }
+  .control-group { margin-bottom: 12px; }
+  .control-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .control-head label { font-size: 12.5px; font-weight: 500; }
+  .value-display { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    width: 100%; height: 4px; appearance: none; -webkit-appearance: none;
+    background: var(--line); border-radius: 2px; outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none; -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--coral); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    cursor: pointer;
+  }
+  .color-row { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+  .color-item { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+  input[type="color"] {
+    width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 6px;
+    padding: 2px; background: #fff; cursor: pointer;
+  }
+  .actions { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 22px; }
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 28px; overflow: hidden; }
+  #canvas-container canvas {
+    border-radius: 14px;
+    box-shadow: 0 28px 70px rgba(25, 25, 25, 0.22), 0 4px 14px rgba(25, 25, 25, 0.12);
+    background: #0e0f13;
+    max-width: 100%; max-height: 100%;
+  }
+  .footnote { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <h1>Switch<em>board</em></h1>
+  <div class="subtitle">A live patchbay of machines and their links</div>
+
+  <div class="section-title">Seed</div>
+  <div class="seed-box"><span>Current seed</span><span class="mono" id="seed-display">1</span></div>
+  <div class="seed-row">
+    <button class="btn" id="seed-prev" title="Previous seed">‹</button>
+    <button class="btn" id="seed-next" title="Next seed">›</button>
+    <button class="btn" id="seed-random">Random</button>
+    <input type="number" id="seed-jump" min="1" step="1" placeholder="Seed…">
+    <button class="btn" id="seed-go">Go</button>
+  </div>
+
+  <div class="section-title">Parameters</div>
+  <div class="control-group">
+    <div class="control-head"><label>Machines</label><span class="value-display" id="v-nodes">26</span></div>
+    <input type="range" id="p-nodes" min="8" max="60" step="1" value="26">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Cables per machine</label><span class="value-display" id="v-links">2</span></div>
+    <input type="range" id="p-links" min="1" max="5" step="1" value="2">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Spring tension</label><span class="value-display" id="v-spring">0.006</span></div>
+    <input type="range" id="p-spring" min="0.002" max="0.02" step="0.001" value="0.006">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Socket repulsion</label><span class="value-display" id="v-repulsion">8</span></div>
+    <input type="range" id="p-repulsion" min="1" max="20" step="0.5" value="8">
+  </div>
+  <div class="control-group">
+    <div class="control-head"><label>Traffic speed</label><span class="value-display" id="v-pulse">1.40</span></div>
+    <input type="range" id="p-pulse" min="0.5" max="4" step="0.05" value="1.4">
+  </div>
+
+  <div class="section-title">Colors — traffic</div>
+  <div class="color-row">
+    <div class="color-item"><label>shell</label><input type="color" id="c-ssh" value="#3dd68c"></div>
+    <div class="color-item"><label>files</label><input type="color" id="c-sftp" value="#39c5cf"></div>
+    <div class="color-item"><label>desktop</label><input type="color" id="c-rdp" value="#f0554c"></div>
+    <div class="color-item"><label>screen</label><input type="color" id="c-vnc" value="#b28aff"></div>
+    <div class="color-item"><label>text</label><input type="color" id="c-telnet" value="#e8a33d"></div>
+    <div class="color-item"><label>board</label><input type="color" id="c-bg" value="#0e0f13"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn--primary" id="action-regen">Regenerate</button>
+    <button class="btn" id="action-reset">Reset</button>
+    <button class="btn" id="action-download">Download PNG</button>
+    <div class="footnote">Every seed re-wires the board — the operator's plan differs, the physics stays true.</div>
+  </div>
+</aside>
+
+<main class="stage">
+  <div id="canvas-container"></div>
+</main>
+
+<script>
+/* ================= Switchboard — p5.js ================= */
+
+let params = {
+  seed: 1,
+  nodes: 26,
+  links: 2,
+  spring: 0.006,
+  repulsion: 8,
+  pulse: 1.4,
+  ssh: '#3dd68c', sftp: '#39c5cf', rdp: '#f0554c', vnc: '#b28aff', telnet: '#e8a33d',
+  bg: '#0e0f13'
+};
+const DEFAULTS = { ...params };
+
+const PROTO = ['ssh', 'sftp', 'rdp', 'vnc', 'telnet'];
+
+let currentSeed = params.seed;
+let nodes = [];
+let edges = [];
+let bgRGB = [14, 15, 19];
+let ready = false;
+
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m) return [14, 15, 19];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function pickProto() {
+  const r = random();
+  if (r < 0.40) return 'ssh';
+  if (r < 0.55) return 'sftp';
+  if (r < 0.70) return 'rdp';
+  if (r < 0.85) return 'vnc';
+  return 'telnet';
+}
+
+function rebuild() {
+  randomSeed(currentSeed);
+  noiseSeed(currentSeed);
+  bgRGB = hexToRgb(params.bg);
+
+  // Machines — sockets scattered by the operator's first guess.
+  nodes = [];
+  const cx = width / 2, cy = height / 2, R = Math.min(width, height) * 0.38;
+  for (let i = 0; i < params.nodes; i++) {
+    const a = random(TWO_PI);
+    const r = R * Math.sqrt(random(0.05, 1));
+    nodes.push({
+      x: cx + Math.cos(a) * r,
+      y: cy + Math.sin(a) * r,
+      vx: 0, vy: 0,
+      proto: pickProto()
+    });
+  }
+
+  // Cables — each machine throws a line to its nearest neighbours…
+  const seen = new Set();
+  edges = [];
+  const addEdge = (i, j) => {
+    const key = i < j ? i + '-' + j : j + '-' + i;
+    if (seen.has(key) || i === j) return;
+    seen.add(key);
+    edges.push({ a: i, b: j, proto: pickProto(), phase: random() });
+  };
+  for (let i = 0; i < nodes.length; i++) {
+    const order = nodes
+      .map((n, j) => ({ j, d: (n.x - nodes[i].x) ** 2 + (n.y - nodes[i].y) ** 2 }))
+      .filter((o) => o.j !== i)
+      .sort((p, q) => p.d - q.d);
+    for (let k = 0; k < params.links; k++) addEdge(i, order[k].j);
+    // …and, on a whim, one long cable to a distant socket.
+    if (random() < 0.22) addEdge(i, Math.floor(random(nodes.length)));
+  }
+
+  background(bgRGB[0], bgRGB[1], bgRGB[2]);
+}
+
+/* ---------- physics ---------- */
+
+function stepPhysics() {
+  const REP = params.repulsion;
+  const SPR = params.spring;
+  const target = Math.min(width, height) * 0.34;
+
+  // sockets push apart
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      let dx = nodes[j].x - nodes[i].x;
+      let dy = nodes[j].y - nodes[i].y;
+      let d = Math.hypot(dx, dy) || 0.5;
+      let f = Math.min(REP / (d * d), 0.6);
+      dx /= d; dy /= d;
+      nodes[i].vx -= dx * f; nodes[i].vy -= dy * f;
+      nodes[j].vx += dx * f; nodes[j].vy += dy * f;
+    }
+  }
+  // cables pull to a working length
+  for (const e of edges) {
+    const A = nodes[e.a], B = nodes[e.b];
+    let dx = B.x - A.x, dy = B.y - A.y;
+    let d = Math.hypot(dx, dy) || 0.5;
+    let f = SPR * (d - target);
+    dx /= d; dy /= d;
+    A.vx += dx * f; A.vy += dy * f;
+    B.vx -= dx * f; B.vy -= dy * f;
+  }
+  // a gentle hand keeps the board centred
+  for (const n of nodes) {
+    n.vx += (width / 2 - n.x) * 0.0012;
+    n.vy += (height / 2 - n.y) * 0.0012;
+    n.vx *= 0.86; n.vy *= 0.86;
+    n.x += n.vx; n.y += n.vy;
+  }
+}
+
+/* ---------- p5 lifecycle ---------- */
+
+function setup() {
+  const container = document.getElementById('canvas-container');
+  const canvas = createCanvas(1200, 1200);
+  canvas.parent(container);
+  pixelDensity(1);
+  rebuild();
+  ready = true;
+}
+
+function draw() {
+  background(bgRGB[0], bgRGB[1], bgRGB[2]);
+  drawBoard();
+  stepPhysics();
+  drawEdges();
+  drawPulses();
+  drawNodes();
+}
+
+function drawBoard() {
+  // the peg-holes of the board, faint as memory
+  stroke(255, 6);
+  strokeWeight(1);
+  const step = 48;
+  for (let x = step; x < width; x += step)
+    for (let y = step; y < height; y += step)
+      point(x, y);
+}
+
+function drawEdges() {
+  for (const e of edges) {
+    const A = nodes[e.a], B = nodes[e.b];
+    const c = color(params[e.proto]);
+    c.setAlpha(58);
+    stroke(c);
+    strokeWeight(1.1);
+    line(A.x, A.y, B.x, B.y);
+  }
+}
+
+function drawPulses() {
+  noStroke();
+  for (const e of edges) {
+    e.phase += 0.004 * params.pulse;
+    if (e.phase > 1) e.phase -= 1;
+    const A = nodes[e.a], B = nodes[e.b];
+    const t = e.phase;
+    const x = A.x + (B.x - A.x) * t;
+    const y = A.y + (B.y - A.y) * t;
+    const c = color(params[e.proto]);
+    const glow = color(params[e.proto]);
+    glow.setAlpha(40);
+    fill(glow);
+    circle(x, y, 14);
+    c.setAlpha(235);
+    fill(c);
+    circle(x, y, 4.5);
+  }
+}
+
+function drawNodes() {
+  for (const n of nodes) {
+    const c = color(params[n.proto]);
+    const halo = color(params[n.proto]);
+    halo.setAlpha(26);
+    noStroke();
+    fill(halo);
+    circle(n.x, n.y, 26);
+    stroke(234, 232, 226, 200);
+    strokeWeight(1.4);
+    noFill();
+    circle(n.x, n.y, 12);
+    c.setAlpha(240);
+    noStroke();
+    fill(c);
+    circle(n.x, n.y, 4);
+  }
+}
+
+/* ---------- seed controls ---------- */
+
+function setSeed(seed) {
+  currentSeed = Math.max(1, Math.floor(seed));
+  document.getElementById('seed-display').textContent = String(currentSeed);
+  params.seed = currentSeed;
+  rebuild();
+}
+
+function bindSeed() {
+  document.getElementById('seed-prev').addEventListener('click', () => setSeed(currentSeed - 1));
+  document.getElementById('seed-next').addEventListener('click', () => setSeed(currentSeed + 1));
+  document.getElementById('seed-random').addEventListener('click', () => setSeed(Math.floor(random(1, 1000000))));
+  const go = () => {
+    const v = parseInt(document.getElementById('seed-jump').value, 10);
+    if (v) setSeed(v);
+  };
+  document.getElementById('seed-go').addEventListener('click', go);
+  document.getElementById('seed-jump').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+}
+
+/* ---------- parameter controls ---------- */
+
+const PARAM_DEFS = [
+  { key: 'nodes', el: 'p-nodes', val: 'v-nodes', decimals: 0, rebuild: true },
+  { key: 'links', el: 'p-links', val: 'v-links', decimals: 0, rebuild: true },
+  { key: 'spring', el: 'p-spring', val: 'v-spring', decimals: 3, rebuild: false },
+  { key: 'repulsion', el: 'p-repulsion', val: 'v-repulsion', decimals: 1, rebuild: false },
+  { key: 'pulse', el: 'p-pulse', val: 'v-pulse', decimals: 2, rebuild: false }
+];
+
+function applyParam(d) {
+  const input = document.getElementById(d.el);
+  const display = document.getElementById(d.val);
+  params[d.key] = Number(input.value);
+  display.textContent = d.decimals ? Number(input.value).toFixed(d.decimals) : input.value;
+  if (d.rebuild && ready) rebuild();
+}
+
+function bindParams() {
+  for (const d of PARAM_DEFS) {
+    document.getElementById(d.el).addEventListener('input', () => applyParam(d));
+    applyParam(d);
+  }
+}
+
+function syncParamsToUI() {
+  for (const d of PARAM_DEFS) {
+    document.getElementById(d.el).value = params[d.key];
+    applyParam(d);
+  }
+}
+
+/* ---------- color controls ---------- */
+
+function bindColors() {
+  for (const k of PROTO) {
+    document.getElementById('c-' + k).addEventListener('input', (e) => { params[k] = e.target.value; });
+  }
+  document.getElementById('c-bg').addEventListener('input', (e) => {
+    params.bg = e.target.value;
+    bgRGB = hexToRgb(params.bg);
+  });
+}
+
+/* ---------- actions ---------- */
+
+function bindActions() {
+  document.getElementById('action-regen').addEventListener('click', () => rebuild());
+  document.getElementById('action-reset').addEventListener('click', () => {
+    params = { ...DEFAULTS };
+    currentSeed = DEFAULTS.seed;
+    document.getElementById('seed-display').textContent = String(currentSeed);
+    document.getElementById('seed-jump').value = '';
+    for (const k of PROTO) document.getElementById('c-' + k).value = params[k];
+    document.getElementById('c-bg').value = params.bg;
+    syncParamsToUI();
+    rebuild();
+  });
+  document.getElementById('action-download').addEventListener('click', () => {
+    saveCanvas(canvas, 'switchboard-seed-' + currentSeed, 'png');
+  });
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  bindSeed();
+  bindParams();
+  bindColors();
+  bindActions();
+});
+</script>
+</body>
+</html>

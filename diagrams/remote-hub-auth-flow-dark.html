@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Remote Hub — SSH Auth Flow</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background: #020617;
+      min-height: 100vh;
+      padding: 2rem;
+      color: white;
+    }
+    .container { max-width: 1400px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+    .pulse-dot { width: 12px; height: 12px; background: #fb7185; border-radius: 50%; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; }
+    .subtitle { color: #94a3b8; font-size: 0.875rem; margin-left: 1.75rem; }
+    .diagram-container {
+      background: rgba(15, 23, 42, 0.5);
+      border-radius: 1rem;
+      border: 1px solid #1e293b;
+      padding: 1.5rem;
+      overflow-x: auto;
+    }
+    svg { width: 100%; min-width: 1100px; display: block; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 2rem; }
+    .card { background: rgba(15, 23, 42, 0.5); border-radius: 0.75rem; border: 1px solid #1e293b; padding: 1.25rem; }
+    .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .card-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .card-dot.rose { background: #fb7185; }
+    .card-dot.emerald { background: #34d399; }
+    .card-dot.amber { background: #fbbf24; }
+    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card ul { list-style: none; color: #94a3b8; font-size: 0.75rem; }
+    .card li { margin-bottom: 0.375rem; }
+    .footer { text-align: center; margin-top: 1.5rem; color: #475569; font-size: 0.75rem; }
+    .toolbar { display: flex; gap: 0.5rem; margin-left: auto; flex-shrink: 0; align-items: center; }
+    .toolbar-toggle { background: transparent; border: none; color: #475569; cursor: pointer; font-size: 1.25rem; line-height: 1; padding: 0.25rem 0.5rem; border-radius: 0.375rem; transition: color 0.2s, background 0.2s; }
+    .toolbar-toggle:hover { color: #94a3b8; background: rgba(30, 41, 59, 0.5); }
+    .toolbar-actions { display: none; gap: 0.5rem; }
+    .toolbar.expanded .toolbar-actions { display: flex; }
+    .toolbar-actions button { background: rgba(30, 41, 59, 0.8); border: 1px solid #334155; color: #cbd5e1; font-size: 0.75rem; padding: 0.375rem 0.75rem; border-radius: 0.375rem; cursor: pointer; font-family: 'JetBrains Mono', monospace; transition: background 0.2s, border-color 0.2s; }
+    .toolbar-actions button:hover { background: rgba(51, 65, 85, 0.8); border-color: #475569; }
+    @media print { .toolbar { display: none !important; } }
+  </style>
+</head>
+<body>
+  <div id="report-container" class="container">
+    <div class="header">
+      <div class="header-row">
+        <div class="pulse-dot"></div>
+        <h1>Remote Hub — SSH Auth Flow</h1>
+        <div class="toolbar" id="toolbar">
+          <button class="toolbar-toggle" onclick="toggleToolbar()" title="Export">⋯</button>
+          <div class="toolbar-actions">
+            <button onclick="copyAsImage()">📋 Copy</button>
+            <button onclick="downloadPNG()">🖼️ PNG</button>
+            <button onclick="downloadPDF()">📄 PDF</button>
+          </div>
+        </div>
+      </div>
+      <p class="subtitle">resolveAuth() priority chain · SshSession retry loop · renderer ↔ main IPC</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1300 1100" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+          </pattern>
+          <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#64748b"/>
+          </marker>
+          <marker id="arrow-rose" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#fb7185"/>
+          </marker>
+          <marker id="arrow-emerald" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#34d399"/>
+          </marker>
+          <marker id="arrow-amber" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#fbbf24"/>
+          </marker>
+        </defs>
+
+        <!-- Background -->
+        <rect width="1300" height="1100" fill="#020617"/>
+        <rect width="1300" height="1100" fill="url(#grid)"/>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- MAIN FLOW (center column, x=550)                 -->
+        <!-- ══════════════════════════════════════════════════ -->
+
+        <!-- Entry -->
+        <rect x="435" y="25" width="230" height="48" rx="24" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="550" y="44" fill="#22d3ee" font-size="11" font-weight="600" text-anchor="middle">Двойной клик по хосту</text>
+        <text x="550" y="60" fill="#94a3b8" font-size="9" text-anchor="middle">Renderer → IPC session:open</text>
+
+        <line x1="550" y1="73" x2="550" y2="100" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <!-- resolveAuth() -->
+        <rect x="445" y="100" width="210" height="48" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="550" y="120" fill="#34d399" font-size="11" font-weight="600" text-anchor="middle">resolveAuth()</text>
+        <text x="550" y="136" fill="#94a3b8" font-size="9" text-anchor="middle">config.ts · priority chain</text>
+
+        <line x1="550" y1="148" x2="550" y2="175" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <!-- Decision 1: Credential set? -->
+        <polygon points="550,175 660,220 550,265 440,220" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="550" y="216" fill="#fbbf24" font-size="10" font-weight="600" text-anchor="middle">Набор учётных</text>
+        <text x="550" y="230" fill="#fbbf24" font-size="10" font-weight="600" text-anchor="middle">данных есть?</text>
+
+        <!-- NO → empty auth (left) -->
+        <text x="425" y="215" fill="#fb7185" font-size="9" text-anchor="end">нет</text>
+        <line x1="440" y1="220" x2="200" y2="220" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+
+        <rect x="65" y="196" width="135" height="48" rx="6" fill="rgba(136, 19, 55, 0.3)" stroke="#fb7185" stroke-width="1.5"/>
+        <text x="132" y="215" fill="#fb7185" font-size="9" font-weight="500" text-anchor="middle">Пустая аутентификация</text>
+        <text x="132" y="230" fill="#94a3b8" font-size="8" text-anchor="middle">ssh2 пробует без пароля</text>
+
+        <!-- YES ↓ -->
+        <text x="558" y="280" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="550" y1="265" x2="550" y2="305" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <!-- Decision 2: passwordMode === 'stored'? -->
+        <polygon points="550,305 655,345 550,385 445,345" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="550" y="341" fill="#fbbf24" font-size="10" font-weight="600" text-anchor="middle">passwordMode</text>
+        <text x="550" y="355" fill="#fbbf24" font-size="10" font-weight="600" text-anchor="middle">=== 'stored'?</text>
+
+        <!-- YES → Unseal password -->
+        <text x="558" y="400" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="550" y1="385" x2="550" y2="425" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <rect x="430" y="425" width="240" height="45" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="550" y="444" fill="#34d399" font-size="10" font-weight="500" text-anchor="middle">Расшифровать пароль</text>
+        <text x="550" y="459" fill="#94a3b8" font-size="8" text-anchor="middle">DPAPI · unsealSecret()</text>
+
+        <line x1="550" y1="470" x2="550" y2="700" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <!-- NO → left to keyFile decision -->
+        <text x="430" y="341" fill="#fb7185" font-size="9" text-anchor="end">нет</text>
+        <line x1="445" y1="345" x2="310" y2="345" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- LEFT BRANCH: keyFile → useAgent → dialogPassword -->
+        <!-- ══════════════════════════════════════════════════ -->
+
+        <!-- Decision 3: keyFile? -->
+        <polygon points="250,345 320,380 250,415 180,380" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="250" y="377" fill="#fbbf24" font-size="10" font-weight="600" text-anchor="middle">keyFile</text>
+        <text x="250" y="391" fill="#fbbf24" font-size="10" font-weight="600" text-anchor="middle">задан?</text>
+
+        <!-- YES → SSH key -->
+        <text x="258" y="430" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="250" y1="415" x2="250" y2="455" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <rect x="120" y="455" width="260" height="45" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="250" y="474" fill="#34d399" font-size="10" font-weight="500" text-anchor="middle">SSH-ключ + фраза (DPAPI)</text>
+        <text x="250" y="489" fill="#94a3b8" font-size="8" text-anchor="middle">readKey() + unsealSecret()</text>
+
+        <line x1="250" y1="500" x2="250" y2="700" stroke="#34d399" stroke-width="1"/>
+
+        <!-- NO → useAgent decision -->
+        <text x="165" y="377" fill="#fb7185" font-size="9" text-anchor="end">нет</text>
+        <line x1="180" y1="380" x2="90" y2="380" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+
+        <!-- Decision 4: useAgent? -->
+        <polygon points="50,380 105,410 50,440 -5,410" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="50" y="408" fill="#fbbf24" font-size="9" font-weight="600" text-anchor="middle">useAgent?</text>
+
+        <!-- YES → SSH Agent -->
+        <text x="58" y="455" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="50" y1="440" x2="50" y2="480" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <rect x="-30" y="480" width="160" height="45" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="50" y="499" fill="#34d399" font-size="9" font-weight="500" text-anchor="middle">SSH-агент Windows</text>
+        <text x="50" y="514" fill="#94a3b8" font-size="8" text-anchor="middle">openssh-ssh-agent pipe</text>
+
+        <line x1="50" y1="525" x2="50" y2="700" stroke="#34d399" stroke-width="1"/>
+
+        <!-- NO → dialogPassword decision -->
+        <text x="-15" y="408" fill="#fb7185" font-size="9" text-anchor="end">нет</text>
+        <line x1="-5" y1="410" x2="-50" y2="410" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+
+        <!-- Decision 5: dialogPassword? -->
+        <polygon points="-80,410 -35,435 -80,460 -125,435" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="-80" y="432" fill="#fbbf24" font-size="8" font-weight="600" text-anchor="middle">dialog</text>
+        <text x="-80" y="443" fill="#fbbf24" font-size="8" font-weight="600" text-anchor="middle">Password?</text>
+
+        <!-- YES → dialog password -->
+        <text x="-72" y="475" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="-80" y1="460" x2="-80" y2="495" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <rect x="-155" y="495" width="150" height="45" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="-80" y="514" fill="#34d399" font-size="9" font-weight="500" text-anchor="middle">Пароль из диалога</text>
+        <text x="-80" y="529" fill="#94a3b8" font-size="8" text-anchor="middle">session:auth → retry</text>
+
+        <line x1="-80" y1="540" x2="-80" y2="700" stroke="#34d399" stroke-width="1"/>
+
+        <!-- NO → empty auth (connect to the empty auth box) -->
+        <text x="-135" y="432" fill="#fb7185" font-size="9" text-anchor="end">нет</text>
+        <line x1="-125" y1="435" x2="-125" y2="600" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="-125" y1="600" x2="132" y2="600" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- All left branches → ssh2 connect                  -->
+        <!-- ══════════════════════════════════════════════════ -->
+
+        <!-- Converge: all paths lead to ssh2 connect -->
+        <line x1="50" y1="700" x2="250" y2="700" stroke="#34d399" stroke-width="1"/>
+        <line x1="250" y1="700" x2="430" y2="700" stroke="#34d399" stroke-width="1"/>
+        <line x1="132" y1="244" x2="132" y2="700" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="132" y1="700" x2="430" y2="700" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4" marker-end="url(#arrow-rose)"/>
+
+        <!-- ssh2 Client.connect() -->
+        <rect x="430" y="700" width="240" height="48" rx="6" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="550" y="720" fill="#22d3ee" font-size="11" font-weight="600" text-anchor="middle">ssh2 Client.connect()</text>
+        <text x="550" y="736" fill="#94a3b8" font-size="9" text-anchor="middle">SshSession · state connecting</text>
+
+        <line x1="550" y1="748" x2="550" y2="780" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- Decision: ready?                                   -->
+        <!-- ══════════════════════════════════════════════════ -->
+
+        <polygon points="550,780 650,820 550,860 450,820" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="550" y="818" fill="#fbbf24" font-size="11" font-weight="600" text-anchor="middle">ready?</text>
+
+        <!-- YES → connected -->
+        <text x="558" y="875" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="550" y1="860" x2="550" y2="900" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <rect x="420" y="900" width="260" height="48" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="550" y="920" fill="#34d399" font-size="11" font-weight="600" text-anchor="middle">shell() → connected</text>
+        <text x="550" y="936" fill="#94a3b8" font-size="9" text-anchor="middle">Сессия активна — поток данных</text>
+
+        <!-- NO → right to error/auth branches -->
+        <text x="660" y="815" fill="#fb7185" font-size="9" text-anchor="start">нет</text>
+        <line x1="650" y1="820" x2="770" y2="820" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- RIGHT SIDE: Error branches                        -->
+        <!-- ══════════════════════════════════════════════════ -->
+
+        <!-- Auth error decision -->
+        <polygon points="840,820 920,855 840,890 760,855" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="840" y="851" fill="#fbbf24" font-size="9" font-weight="600" text-anchor="middle">Ошибка</text>
+        <text x="840" y="864" fill="#fbbf24" font-size="9" font-weight="600" text-anchor="middle">аутентификации?</text>
+
+        <!-- YES → auth-required -->
+        <text x="848" y="905" fill="#34d399" font-size="9" text-anchor="start">да</text>
+        <line x1="840" y1="890" x2="840" y2="930" stroke="#34d399" stroke-width="1" marker-end="url(#arrow-emerald)"/>
+
+        <rect x="755" y="930" width="170" height="40" rx="6" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="840" y="950" fill="#22d3ee" font-size="10" font-weight="500" text-anchor="middle">auth-required</text>
+        <text x="840" y="963" fill="#94a3b8" font-size="8" text-anchor="middle">session:state → renderer</text>
+
+        <!-- NO → host unreachable error -->
+        <text x="745" y="851" fill="#fb7185" font-size="9" text-anchor="end">нет</text>
+        <line x1="760" y1="855" x2="760" y2="930" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4" marker-end="url(#arrow-rose)"/>
+
+        <rect x="710" y="930" width="100" height="40" rx="6" fill="rgba(136, 19, 55, 0.3)" stroke="#fb7185" stroke-width="1.5"/>
+        <text x="760" y="950" fill="#fb7185" font-size="9" font-weight="600" text-anchor="middle">Ошибка</text>
+        <text x="760" y="963" fill="#94a3b8" font-size="7" text-anchor="middle">ECONNREFUSED</text>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- Password dialog → retry loop                       -->
+        <!-- ══════════════════════════════════════════════════ -->
+
+        <line x1="840" y1="970" x2="840" y2="1000" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <!-- Password dialog -->
+        <rect x="755" y="1000" width="170" height="40" rx="6" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="840" y="1019" fill="#22d3ee" font-size="10" font-weight="500" text-anchor="middle">Диалог пароля</text>
+        <text x="840" y="1033" fill="#94a3b8" font-size="8" text-anchor="middle">Renderer · PasswordDialog</text>
+
+        <!-- retryWithPassword -->
+        <line x1="840" y1="1040" x2="840" y2="1060" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <rect x="735" y="1060" width="210" height="38" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="840" y="1080" fill="#34d399" font-size="10" font-weight="500" text-anchor="middle">retryWithPassword()</text>
+        <text x="840" y="1093" fill="#94a3b8" font-size="8" text-anchor="middle">dialogPasswordUsed=true</text>
+
+        <!-- Retry loop back to connect -->
+        <path d="M 735 1079 L 550 1079 L 550 748" fill="none" stroke="#64748b" stroke-width="1" stroke-dasharray="6,3" marker-end="url(#arrow)"/>
+
+        <!-- ══════════════════════════════════════════════════ -->
+        <!-- Legend                                              -->
+        <!-- ══════════════════════════════════════════════════ -->
+        <line x1="30" y1="1070" x2="1270" y2="1070" stroke="#1e293b" stroke-width="1"/>
+
+        <rect x="30" y="1082" width="12" height="12" rx="3" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1"/>
+        <text x="48" y="1092" fill="#94a3b8" font-size="8">Renderer / IPC</text>
+
+        <rect x="150" y="1082" width="12" height="12" rx="3" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1"/>
+        <text x="168" y="1092" fill="#94a3b8" font-size="8">Main / auth success</text>
+
+        <rect x="310" y="1082" width="12" height="12" rx="3" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1"/>
+        <text x="328" y="1092" fill="#94a3b8" font-size="8">Decision (priority)</text>
+
+        <rect x="470" y="1082" width="12" height="12" rx="3" fill="rgba(136, 19, 55, 0.3)" stroke="#fb7185" stroke-width="1"/>
+        <text x="488" y="1092" fill="#94a3b8" font-size="8">Error / failure</text>
+
+        <line x1="610" y1="1088" x2="640" y2="1088" stroke="#64748b" stroke-width="1" marker-end="url(#arrow)"/>
+        <text x="650" y="1092" fill="#94a3b8" font-size="8">Flow</text>
+
+        <line x1="700" y1="1088" x2="730" y2="1088" stroke="#64748b" stroke-width="1" stroke-dasharray="4,4"/>
+        <text x="740" y="1092" fill="#94a3b8" font-size="8">Retry / fallback</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot rose"></div>
+          <h3>Priority Chain (resolveAuth)</h3>
+        </div>
+        <ul>
+          <li>1. Stored password (DPAPI decrypt)</li>
+          <li>2. SSH key file + optional passphrase</li>
+          <li>3. Windows SSH agent pipe</li>
+          <li>4. Dialog password (user prompt)</li>
+          <li>5. Empty auth (fallback — likely fails)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>Retry Loop</h3>
+        </div>
+        <ul>
+          <li>• Auth error → auth-required → dialog</li>
+          <li>• User enters password → session:auth</li>
+          <li>• retryWithPassword() → startTransport()</li>
+          <li>• dialogPasswordUsed=true prevents re-prompt</li>
+          <li>• Wrong password → error state</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot amber"></div>
+          <h3>Error Paths</h3>
+        </div>
+        <ul>
+          <li>• ECONNREFUSED / timeout / DNS → error</li>
+          <li>• Wrong password → error (after retry)</li>
+          <li>• No auth available → empty → likely fails</li>
+          <li>• dispose() cancels pending connection</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="footer">Remote Hub v0.1.0 · Auth flow · resolveAuth() config.ts · SshSession manager.ts</p>
+  </div>
+
+  <script>
+    function toggleToolbar() { document.getElementById('toolbar').classList.toggle('expanded'); }
+    async function copyAsImage() {
+      const el = document.getElementById('report-container');
+      const rect = el.getBoundingClientRect();
+      const canvas = await html2canvas(document.body, { x: rect.left - 32, y: rect.top - 32, width: rect.width + 64, height: rect.height + 64, backgroundColor: '#020617', scale: 2, ignoreElements: (e) => e.classList?.contains('toolbar') });
+      canvas.toBlob(async (blob) => { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); alert('Copied!'); });
+    }
+    function downloadPNG() {
+      const el = document.getElementById('report-container');
+      const rect = el.getBoundingClientRect();
+      html2canvas(document.body, { x: rect.left - 32, y: rect.top - 32, width: rect.width + 64, height: rect.height + 64, backgroundColor: '#020617', scale: 2, ignoreElements: (e) => e.classList?.contains('toolbar') }).then((c) => { const a = document.createElement('a'); a.download = 'remote-hub-auth-flow-dark.png'; a.href = c.toDataURL('image/png'); a.click(); });
+    }
+    function downloadPDF() {
+      const el = document.getElementById('report-container');
+      const rect = el.getBoundingClientRect();
+      html2canvas(document.body, { x: rect.left - 32, y: rect.top - 32, width: rect.width + 64, height: rect.height + 64, backgroundColor: '#020617', scale: 2, ignoreElements: (e) => e.classList?.contains('toolbar') }).then((c) => { const { jsPDF } = window.jspdf; const pdf = new jsPDF('l', 'mm', 'a4'); const img = c.toDataURL('image/png'); const pw = pdf.internal.pageSize.getWidth(); const ph = pdf.internal.pageSize.getHeight(); const r = Math.min(pw / c.width, ph / c.height); pdf.addImage(img, 'PNG', (pw - c.width * r) / 2, (ph - c.height * r) / 2, c.width * r, c.height * r); pdf.save('remote-hub-auth-flow-dark.pdf'); });
+    }
+  </script>
+</body>
+</html>

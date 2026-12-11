@@ -17,7 +17,11 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
+      # fetch-depth: 0 — нужен полный граф, чтобы проверить, что коммит тега
+      # действительно входит в main (см. ворота ниже).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -81,6 +85,23 @@ jobs:
           fi
           echo "release gates OK: audit clean, package.json == $VERSION"
 
+      # Ворота: коммит под тегом обязан быть в main. Сверка версии этого не ловит —
+      # тег из побочной ветки с правильной версией проходил бы все проверки, и
+      # релиз уходил бы с кода, которого в main нет (а следующий push в main
+      # «потерял» бы эти изменения).
+      - name: Release gates — tag commit must be in main
+        shell: bash
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+          COMMIT=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "::error::$TAG ($COMMIT) is not an ancestor of origin/main."
+            echo "::error::Release only from a commit that is already in main."
+            exit 1
+          fi
+          echo "tag gate OK: $TAG ($COMMIT) is in main"
+
       - name: Set version in package.json
         shell: bash
         run: |
@@ -123,6 +144,16 @@ jobs:
 
       - name: Build installer
         run: npx electron-builder --win --x64 --publish never
+
+      # Дымовой тест артефакта, а не исходников. Битый app.asar, несовместимый ABI
+      # нативных модулей после install-app-deps и потерянный rdp-com-host.exe видны
+      # только в запущенном приложении: tsc, юнит-тесты и сам electron-builder об
+      # этом молчат. Скрипт поднимает release/win-unpacked с одноразовым профилем
+      # (RH_USER_DATA), ждёт монтирование React, открывает настройки и проверяет
+      # раздел буфера обмена, а падает на любой ошибке или исключении в консоли
+      # renderer-а. Без него такая поломка доезжает до пользователя после публикации.
+      - name: Smoke-test the packaged app
+        run: node scripts/smoke-packaged.mjs
 
       - name: Generate latest.yml
         shell: bash
@@ -173,6 +204,17 @@ jobs:
           files: |
             release/Remote Hub Setup ${{ steps.tag.outputs.version }}.exe
             release/latest.yml
+
+      # Обязательный шаг релиза (docs/release-playbook.md §3.5): проверяем, что
+      # ассеты, latest.yml и sha512 скачанного exe сложились в ту раздачу,
+      # которую увидит electron-updater, и что черновик при этом остаётся
+      # невидимым для /releases/latest (canary-ворота держат раздачу).
+      # Красный шаг = черновика не должно существовать дальше по конвейеру.
+      - name: Verify draft update feed (assets, latest.yml, sha512)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/verify-update-feed.mjs --tag "${{ steps.tag.outputs.tag }}" --expect draft --deep
 
       - name: Canary next steps
         shell: bash

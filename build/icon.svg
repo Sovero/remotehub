@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22252d"/>
+      <stop offset="1" stop-color="#0f1014"/>
+    </linearGradient>
+    <linearGradient id="acc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2d95ec"/>
+      <stop offset="1" stop-color="#39c5cf"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="26" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- плашка -->
+  <rect x="0" y="0" width="1024" height="1024" rx="196" fill="url(#bg)"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="190" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8"/>
+
+  <!-- глиф терминала >_ -->
+  <path d="M 358 424 L 616 512 L 358 600" fill="none" stroke="url(#acc)" stroke-width="78"
+        stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  <rect x="658" y="548" width="176" height="54" rx="27" fill="url(#acc)" filter="url(#glow)"/>
+
+  <!-- хаб: линия связи с двумя узлами -->
+  <path d="M 336 776 L 486 776" stroke="rgba(57,197,207,0.55)" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 538 776 L 688 776" stroke="rgba(57,197,207,0.55)" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="298" cy="776" r="26" fill="#2d95ec"/>
+  <circle cx="726" cy="776" r="26" fill="#39c5cf"/>
+</svg>
