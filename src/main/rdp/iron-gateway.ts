@@ -50,6 +50,14 @@ function wsaCodeFor(err: NodeJS.ErrnoException | undefined): number | null {
   }
 }
 
+/**
+ * Наборы только с RSA-обменом ключами (без ECDHE): им достаточно keyEncipherment
+ * в Key Usage сертификата, которого нет у штатных самоподписанных сертификатов
+ * RDP-хостов Windows. Нужны для повторной TLS-пробы — см. probeCertificates.
+ */
+const RSA_KEY_EXCHANGE_CIPHERS =
+  'AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA256:AES256-SHA256:AES128-SHA:AES256-SHA';
+
 // ---------------- Минимальный DER ----------------
 
 function derLen(n: number): Buffer {
@@ -495,8 +503,29 @@ export class IronGateway {
   /**
    * Пробное соединение ради TLS-цепочки сервера: X.224 → CC → TLS-upgrade → peer certs.
    * Ошибка пробы не фатальна: отдаём пустую цепочку, клиент провалидирует сама.
+   *
+   * Проба идёт в два захода. Штатный самоподписанный сертификат RDP-хоста Windows
+   * несёт в Key Usage только keyEncipherment + dataEncipherment, без
+   * digitalSignature, а BoringSSL в Electron проверяет keyUsage жёстко и роняет
+   * рукопожатие с KEY_USAGE_BIT_INCORRECT — даже при rejectUnauthorized: false,
+   * потому что эта проверка идёт вне цепочки верификации. Ограничение версии
+   * TLS 1.2 само по себе не помогает: сервер всё равно выбирает ECDHE, которому
+   * нужен digitalSignature. Спасает только RSA-обмен ключами (keyEncipherment),
+   * поэтому после неудачи проба повторяется с наборами без ECDHE.
    */
   private async probeCertificates(x224Req: Buffer): Promise<Buffer[]> {
+    const certs = await this.probeOnce(x224Req, {});
+    if (certs.length > 0) return certs;
+    addLog(
+      'info',
+      'iron',
+      `IronRDP: TLS-проба ${this.opts.host}:${this.opts.port} — повтор с RSA-обменом ключами`
+    );
+    return this.probeOnce(x224Req, { ciphers: RSA_KEY_EXCHANGE_CIPHERS });
+  }
+
+  /** Один заход пробы: отдельное TCP-соединение, X.224 и TLS поверх него. */
+  private async probeOnce(x224Req: Buffer, extra: tls.ConnectionOptions): Promise<Buffer[]> {
     const probe = await this.tcpConnect();
     this.probe = probe;
     try {
@@ -509,20 +538,17 @@ export class IronGateway {
       // рукопожатие (сервер так и не получает ClientHello). Только tls.connect
       // с опцией socket инициирует TLS поверх установленного TCP-соединения.
       //
-      // maxVersion: 'TLSv1.2' — самогенерированные сертификаты RDP-хостов
-      // (в т.ч. штатный self-signed от Windows) часто несут keyUsage только
-      // под RSA key exchange (keyEncipherment), без digitalSignature,
-      // которого требует (EC)DHE в TLS 1.3. BoringSSL в Electron проверяет
-      // keyUsage строго и на TLS 1.3 роняет рукопожатие с
-      // KEY_USAGE_BIT_INCORRECT ещё до того, как отдаст сертификат — проба
-      // тогда не получает цепочку вовсе, и IronRDP-клиент считает её
-      // отсутствующей вместо best-effort валидации на своей стороне.
-      // TLS 1.2 допускает RSA-обмен ключами, совместимый с таким keyUsage.
-      // Это влияет только на пробу (нужен сертификат, не канал данных) —
-      // сам RDP-трафик идёт по сырому релею и TLS/CredSSP внутри него
-      // ведёт WASM-клиент независимо от этой пробы.
+      // maxVersion: 'TLSv1.2' — TLS 1.3 всегда требует digitalSignature, которого
+      // в таких сертификатах нет. Это влияет только на пробу (нужен сертификат,
+      // не канал данных) — сам RDP-трафик идёт по сырому релею, и TLS/CredSSP
+      // внутри него ведёт WASM-клиент независимо от этой пробы.
       const tlsSock = await new Promise<tls.TLSSocket>((resolve, reject) => {
-        const wrapped = tls.connect({ socket: probe, rejectUnauthorized: false, maxVersion: 'TLSv1.2' });
+        const wrapped = tls.connect({
+          socket: probe,
+          rejectUnauthorized: false,
+          maxVersion: 'TLSv1.2',
+          ...extra
+        });
         const timer = setTimeout(() => {
           wrapped.destroy();
           reject(new Error('TLS-проба: таймаут'));
@@ -562,8 +588,8 @@ export class IronGateway {
       return certs;
     } catch (e) {
       const message = (e as Error)?.message ?? String(e);
-      console.error('[iron-gateway] probeCertificates failed:', message);
-      addLog('warn', 'iron', `IronRDP: TLS-проба ${this.opts.host}:${this.opts.port} провалилась — ${message}`);
+      console.error('[iron-gateway] probeOnce failed:', message);
+      addLog('warn', 'iron', `IronRDP: TLS-проба ${this.opts.host}:${this.opts.port} не удалась — ${message}`);
       return [];
     } finally {
       if (!probe.destroyed) probe.destroy();
